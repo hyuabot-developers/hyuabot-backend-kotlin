@@ -271,18 +271,15 @@ class AuthController {
     fun logout(request: HttpServletRequest): ResponseEntity<ResponseBuilder.Message> {
         val authentication = SecurityContextHolder.getContext().authentication!!
         val principal = authentication.principal
-        if (principal !is JWTUser) {
-            return ResponseBuilder.response(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED")
+        // 액세스 토큰이 만료된 경우에도 쿠키를 지울 수 있도록 로그아웃은 멱등하게 처리한다.
+        if (principal is JWTUser) {
+            authService.logout(authService.getUserInfo(principal.username), request)
         }
-        val userID = principal.username
-        val userInfo = authService.getUserInfo(userID)
-        authService.logout(userInfo, request).let {
-            return ResponseBuilder.response(
-                HttpStatus.OK,
-                "LOGOUT_SUCCESS",
-                cookies = authCookieProvider.expiredAuthCookies(),
-            )
-        }
+        return ResponseBuilder.response(
+            HttpStatus.OK,
+            "LOGOUT_SUCCESS",
+            cookies = authCookieProvider.expiredAuthCookies(),
+        )
     }
 
     @GetMapping("/profile")
