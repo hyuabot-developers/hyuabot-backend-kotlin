@@ -13,6 +13,8 @@ import app.hyuabot.backend.security.AdminPermission
 import app.hyuabot.backend.security.WithCustomMockUser
 import io.jsonwebtoken.ExpiredJwtException
 import jakarta.servlet.http.Cookie
+import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.hasItem
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
@@ -38,6 +40,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.ObjectMapper
@@ -297,8 +300,9 @@ class AuthControllerTest {
             .perform(
                 delete("/api/v1/user/token")
                     .with(SecurityMockMvcRequestPostProcessors.anonymous()),
-            ).andExpect(status().isUnauthorized)
-            .andExpect(jsonPath("$.message").value("UNAUTHORIZED"))
+            ).andExpect(status().isOk)
+            .andExpect(jsonPath("$.message").value("LOGOUT_SUCCESS"))
+            .andExpect(header().stringValues("Set-Cookie", hasItem(containsString("access_token=;"))))
     }
 
     @Test
@@ -314,8 +318,8 @@ class AuthControllerTest {
             .perform(
                 delete("/api/v1/user/token")
                     .with(SecurityMockMvcRequestPostProcessors.authentication(auth)),
-            ).andExpect(status().isUnauthorized)
-            .andExpect(jsonPath("$.message").value("UNAUTHORIZED"))
+            ).andExpect(status().isOk)
+            .andExpect(jsonPath("$.message").value("LOGOUT_SUCCESS"))
     }
 
     @Test
@@ -326,8 +330,8 @@ class AuthControllerTest {
                 delete("/api/v1/user/token")
                     .cookie(Cookie("access_token", "mockAccessToken"))
                     .cookie(Cookie("refresh_token", "mockRefreshToken")),
-            ).andExpect(status().isUnauthorized)
-            .andExpect(jsonPath("$.message").value("UNAUTHORIZED"))
+            ).andExpect(status().isOk)
+            .andExpect(jsonPath("$.message").value("LOGOUT_SUCCESS"))
     }
 
     @Test
