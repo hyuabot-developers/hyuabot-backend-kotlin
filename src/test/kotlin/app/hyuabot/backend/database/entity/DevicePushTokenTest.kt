@@ -55,4 +55,19 @@ class DevicePushTokenTest {
         assertEquals(now, entity.createdAt)
         assertEquals(now, entity.updatedAt)
     }
+
+    @Test
+    fun idDefaultsToNull() {
+        val now = ZonedDateTime.now()
+        val token =
+            DevicePushToken(
+                installationId = installationId,
+                platform = "IOS",
+                provider = "APNS",
+                token = "token",
+                createdAt = now,
+                updatedAt = now,
+            )
+        assertEquals(null, token.id)
+    }
 }
