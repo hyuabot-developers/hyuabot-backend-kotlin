@@ -2,7 +2,6 @@ package app.hyuabot.backend.inquiry.push
 
 import app.hyuabot.backend.adminpush.NotifierClient
 import app.hyuabot.backend.adminpush.domain.NotifierInquiryNotification
-import app.hyuabot.backend.database.entity.DevicePushToken
 import app.hyuabot.backend.database.repository.DevicePushTokenRepository
 import app.hyuabot.backend.utility.LocalDateTimeBuilder
 import org.slf4j.LoggerFactory
@@ -29,25 +28,7 @@ class InquiryPushService(
         token: String,
         platform: String,
     ) {
-        val timestamp = now()
-        val existing = tokenRepository.findByProviderAndToken(provider, token)
-        if (existing != null) {
-            existing.installationId = installationId
-            existing.platform = platform
-            existing.updatedAt = timestamp
-            tokenRepository.save(existing)
-            return
-        }
-        tokenRepository.save(
-            DevicePushToken(
-                installationId = installationId,
-                platform = platform,
-                provider = provider,
-                token = token,
-                createdAt = timestamp,
-                updatedAt = timestamp,
-            ),
-        )
+        tokenRepository.upsert(installationId, platform, provider, token, now())
     }
 
     @Transactional

@@ -17,7 +17,6 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.time.ZonedDateTime
 import java.util.UUID
-import kotlin.test.assertEquals
 
 @ExtendWith(MockitoExtension::class)
 class InquiryPushServiceTest {
@@ -35,40 +34,11 @@ class InquiryPushServiceTest {
     private val threadId: UUID = UUID.fromString("22222222-2222-2222-2222-222222222222")
 
     @Test
-    @DisplayName("registerToken saves new record when none exists")
-    fun registerNew() {
-        whenever(tokenRepository.findByProviderAndToken("APNS", "tok")).thenReturn(null)
-        whenever(tokenRepository.save(any<DevicePushToken>())).thenAnswer { it.arguments[0] }
+    @DisplayName("registerToken upserts atomically so concurrent registrations cannot violate the unique constraint")
+    fun registerUpserts() {
         service.registerToken(installationId, "APNS", "tok", "IOS")
-        verify(tokenRepository).save(
-            argThat<DevicePushToken> {
-                installationId == this@InquiryPushServiceTest.installationId &&
-                    provider == "APNS" &&
-                    token == "tok" &&
-                    platform == "IOS"
-            },
-        )
-    }
-
-    @Test
-    @DisplayName("registerToken updates existing record")
-    fun registerExisting() {
-        val existing =
-            DevicePushToken(
-                id = 1L,
-                installationId = UUID.fromString("00000000-0000-0000-0000-000000000000"),
-                platform = "ANDROID",
-                provider = "FCM",
-                token = "tok",
-                createdAt = ZonedDateTime.now(),
-                updatedAt = ZonedDateTime.now(),
-            )
-        whenever(tokenRepository.findByProviderAndToken("FCM", "tok")).thenReturn(existing)
-        whenever(tokenRepository.save(existing)).thenReturn(existing)
-        service.registerToken(installationId, "FCM", "tok", "ANDROID")
-        assertEquals(installationId, existing.installationId)
-        assertEquals("ANDROID", existing.platform)
-        verify(tokenRepository).save(existing)
+        verify(tokenRepository).upsert(eq(installationId), eq("IOS"), eq("APNS"), eq("tok"), any())
+        verify(tokenRepository, never()).save(any<DevicePushToken>())
     }
 
     @Test
