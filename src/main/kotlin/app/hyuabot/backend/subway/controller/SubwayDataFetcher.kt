@@ -249,7 +249,8 @@ class SubwayDataFetcher(
 
     private fun List<SubwayArrival>.filterTimetableAfterRealtime(): List<SubwayArrival> {
         val lastRealtimeMinutes = filter { it.isRealtime }.maxOfOrNull { it.minutes } ?: return this
-        return filter { it.isRealtime || it.minutes >= lastRealtimeMinutes + MIN_TIMETABLE_GAP_MINUTES }
+        // Numbered timetable rows were already matched against the realtime rows by train number.
+        return filter { it.isRealtime || it.trainNumber != null || it.minutes >= lastRealtimeMinutes + MIN_TIMETABLE_GAP_MINUTES }
     }
 
     companion object {

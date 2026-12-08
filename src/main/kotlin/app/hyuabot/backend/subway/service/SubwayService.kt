@@ -499,6 +499,11 @@ class SubwayService(
             }
         val timetableGroups = timetableEntries.groupBy { it.heading }
         val delays = realtimeDelays(realtimeGroups.values.flatten(), weekday)
+        val realtimeTrainNumbers =
+            realtimeGroups.values
+                .flatten()
+                .map { it.trainNumber }
+                .toSet()
         return directions.map { direction ->
             val realtimeArrivals =
                 realtimeGroups[direction].orEmpty().map { realtime ->
@@ -524,8 +529,17 @@ class SubwayService(
             val timetableArrivals =
                 timetableGroups[direction]
                     .orEmpty()
-                    .filter { it.startStationID == stationID || toServiceSeconds(it.departureTime) > startSvcSecs }
-                    .map { timetable ->
+                    .filter { timetable ->
+                        // A numbered train is the same train as a realtime row with that number, so it is listed
+                        // exactly when the realtime feed does not already have it. Unnumbered rows fall back to the
+                        // time heuristic: hide anything the realtime rows are expected to cover.
+                        val trainNumber = timetable.trainNumber
+                        if (trainNumber == null) {
+                            timetable.startStationID == stationID || toServiceSeconds(timetable.departureTime) > startSvcSecs
+                        } else {
+                            trainNumber !in realtimeTrainNumbers
+                        }
+                    }.map { timetable ->
                         SubwayArrival(
                             minutes = ((toServiceSeconds(timetable.departureTime) - currentServiceSecs) / 60).toInt(),
                             origin = timetable.startStation?.toSubwayStation(),
