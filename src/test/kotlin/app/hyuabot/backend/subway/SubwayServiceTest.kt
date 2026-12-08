@@ -30,6 +30,7 @@ import app.hyuabot.backend.subway.exception.SubwayStationNotFoundException
 import app.hyuabot.backend.subway.exception.SubwayTerminalStationNotFoundException
 import app.hyuabot.backend.subway.exception.SubwayTimetableNotFoundException
 import app.hyuabot.backend.subway.service.SubwayService
+import app.hyuabot.backend.utility.LocalDateTimeBuilder
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertNotNull
@@ -1946,6 +1947,118 @@ class SubwayServiceTest {
         assertEquals(true, arrivals[0].entries[0].isRealtime)
         assertEquals(25, arrivals[0].entries[1].minutes)
         assertEquals(false, arrivals[0].entries[1].isRealtime)
+    }
+
+    @Test
+    @DisplayName("전철 도착 정보 조회 (열차 번호로 지연 시간 계산)")
+    fun testGetArrivalWithDelay() {
+        val route = SubwayRoute(id = 1004, name = "4호선", station = mutableListOf())
+        val otherRoute = SubwayRoute(id = 1075, name = "수인분당선", station = mutableListOf())
+
+        fun routeStation(
+            id: String,
+            routeID: Int,
+            name: String,
+            route: SubwayRoute,
+        ) = SubwayRouteStation(
+            id = id,
+            routeID = routeID,
+            name = name,
+            order = 1,
+            cumulativeTime = Duration.ZERO,
+            route = route,
+            stationName = null,
+            realtime = mutableListOf(),
+            timetable = mutableListOf(),
+        )
+
+        fun realtime(
+            trainNumber: String,
+            order: Int,
+            location: String,
+        ) = SubwayRealtime(
+            stationID = "K449",
+            heading = "down",
+            order = order,
+            location = location,
+            remainingStop = 3,
+            remainingTime = Duration.ofMinutes(order.toLong()),
+            terminalStationID = "K456",
+            trainNumber = trainNumber,
+            updatedAt = ZonedDateTime.of(2026, 12, 8, 9, 6, 0, 0, LocalDateTimeBuilder.serviceTimezone),
+            isExpress = false,
+            isLast = false,
+            status = 1,
+            station = routeStation("K449", 1004, "한대앞", route),
+            terminalStation = routeStation("K456", 1004, "오이도", route),
+        )
+
+        fun scheduled(
+            trainNumber: String,
+            stationName: String,
+            stationRoute: SubwayRoute,
+            time: String,
+            stationID: String = "X",
+        ) = SubwayTimetable(
+            seq = null,
+            stationID = stationID,
+            startStationID = "K409",
+            terminalStationID = "K456",
+            departureTime = LocalTime.parse(time),
+            weekday = "weekdays",
+            heading = "down",
+            station = routeStation(stationID, stationRoute.id, stationName, stationRoute),
+            startStation = null,
+            terminalStation = routeStation("K456", 1004, "오이도", route),
+            trainNumber = trainNumber,
+        )
+        whenever(realtimeRepository.findByStationIDAndHeadingIn("K449", listOf("down"))).thenReturn(
+            listOf(
+                realtime("4001", 1, "금정"), // scheduled 09:00 at 금정 -> 6 min late
+                realtime("4002", 2, "금정"), // only a same-named station on another line and a different name match
+                realtime("4003", 3, "금정"), // no timetable row at all
+                realtime("4004", 4, "금정"), // 09:06 report vs 06:00 schedule -> implausible, discarded
+            ),
+        )
+        whenever(
+            timetableRepository.findByWeekdayAndTrainNumberIn(
+                "weekdays",
+                setOf("4001", "4002", "4003", "4004"),
+            ),
+        ).thenReturn(
+            listOf(
+                scheduled("4001", "산본", route, "08:50"),
+                scheduled("4001", "금정", otherRoute, "08:00"),
+                scheduled("4001", "금정", route, "09:00"),
+                scheduled("4002", "산본", route, "09:00"),
+                scheduled("4002", "금정", otherRoute, "09:00"),
+                scheduled("4004", "금정", route, "06:00"),
+            ),
+        )
+        whenever(
+            timetableRepository.findByStationIDAndHeadingIsInAndWeekdayAndDepartureTimeAfter(
+                stationID = "K449",
+                heading = listOf("down"),
+                weekday = "weekdays",
+                departureTime = LocalTime.parse("09:00"),
+            ),
+        ).thenReturn(
+            listOf(scheduled("4100", "한대앞", route, "10:00", stationID = "K449")),
+        )
+
+        val entries =
+            service
+                .getArrival(
+                    stationID = "K449",
+                    directions = listOf("down"),
+                    weekday = "weekdays",
+                    currentTime = LocalTime.parse("09:00"),
+                )[0]
+                .entries
+
+        assertEquals(listOf(6, null, null, null), entries.filter { it.isRealtime }.map { it.delayMinutes })
+        assertEquals(listOf("4100"), entries.filter { !it.isRealtime }.map { it.trainNumber })
+        assertEquals(listOf(null), entries.filter { !it.isRealtime }.map { it.delayMinutes })
     }
 
     @Test

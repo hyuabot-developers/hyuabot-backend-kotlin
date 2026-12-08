@@ -209,6 +209,7 @@ class SubwayDataFetcher(
             messageDetail = messageDetail,
             seconds = seconds,
             arrivalCode = arrivalCode,
+            delayMinutes = delayMinutes,
         )
 
     private fun localizedLocation(
