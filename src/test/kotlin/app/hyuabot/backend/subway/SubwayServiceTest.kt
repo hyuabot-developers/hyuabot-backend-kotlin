@@ -13,6 +13,7 @@ import app.hyuabot.backend.database.repository.SubwayRouteRepository
 import app.hyuabot.backend.database.repository.SubwayStationNameRepository
 import app.hyuabot.backend.database.repository.SubwayStationRepository
 import app.hyuabot.backend.database.repository.SubwayTimetableRepository
+import app.hyuabot.backend.database.repository.SubwayTrainStopTime
 import app.hyuabot.backend.subway.domain.BulkSubwayTimetableCreateRequest
 import app.hyuabot.backend.subway.domain.BulkSubwayTimetableDeleteRequest
 import app.hyuabot.backend.subway.domain.CreateSubwayRouteRequest
@@ -43,6 +44,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.argThat
 import org.mockito.kotlin.doNothing
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.cache.Cache
@@ -2061,58 +2063,98 @@ class SubwayServiceTest {
         assertEquals(listOf(null), entries.filter { !it.isRealtime }.map { it.delayMinutes })
     }
 
+    private val anchorRoute = SubwayRoute(id = 1004, name = "4호선", station = mutableListOf())
+    private val anchorOtherRoute = SubwayRoute(id = 1075, name = "수인분당선", station = mutableListOf())
+
+    private fun anchorStation(
+        id: String,
+        name: String,
+        route: SubwayRoute = anchorRoute,
+    ) = SubwayRouteStation(id, route.id, name, 1, Duration.ZERO, route, null, mutableListOf(), mutableListOf())
+
+    private fun anchorRealtime(
+        trainNumber: String,
+        order: Int,
+        location: String,
+        reportedAt: ZonedDateTime = ZonedDateTime.of(2026, 12, 8, 9, 6, 0, 0, LocalDateTimeBuilder.serviceTimezone),
+    ) = SubwayRealtime(
+        stationID = "K449",
+        heading = "down",
+        order = order,
+        location = location,
+        remainingStop = 3,
+        remainingTime = Duration.ofMinutes(order.toLong()),
+        terminalStationID = "K456",
+        trainNumber = trainNumber,
+        updatedAt = reportedAt,
+        isExpress = false,
+        isLast = false,
+        status = 1,
+        station = anchorStation("K449", "한대앞"),
+        terminalStation = anchorStation("K456", "오이도"),
+    )
+
+    private fun anchorScheduled(
+        trainNumber: String,
+        at: SubwayRouteStation,
+        time: String,
+    ) = SubwayTimetable(
+        seq = null,
+        stationID = at.id,
+        startStationID = "START",
+        terminalStationID = "K456",
+        departureTime = LocalTime.parse(time),
+        weekday = "weekdays",
+        heading = "down",
+        station = at,
+        startStation = null,
+        terminalStation = anchorStation("K456", "오이도"),
+        trainNumber = trainNumber,
+    )
+
+    private fun anchorStop(
+        trainNumber: String?,
+        at: SubwayRouteStation,
+        time: String,
+    ) = SubwayTrainStopTime(at.id, trainNumber, LocalTime.parse(time))
+
     @Test
-    @DisplayName("전철 도착 정보 조회 (같은 출발역·계열의 마지막 실시간 열차보다 번호가 작은 시간표 제외)")
-    fun testGetArrivalDropsTimetableNumberedBeforeLastRealtimeOfSameOriginAndSeries() {
-        val route = SubwayRoute(id = 1004, name = "4호선", station = mutableListOf())
-        val terminal =
-            SubwayRouteStation("K456", 1004, "오이도", 56, Duration.ZERO, route, null, mutableListOf(), mutableListOf())
-        val here = SubwayRouteStation("K449", 1004, "한대앞", 1, Duration.ZERO, route, null, mutableListOf(), mutableListOf())
-
-        fun realtime(
-            trainNumber: String,
-            order: Int,
-        ) = SubwayRealtime(
-            stationID = "K449",
-            heading = "down",
-            order = order,
-            location = "금정",
-            remainingStop = 3,
-            remainingTime = Duration.ofMinutes(order.toLong()),
-            terminalStationID = "K456",
-            trainNumber = trainNumber,
-            updatedAt = ZonedDateTime.of(2026, 12, 8, 9, 6, 0, 0, LocalDateTimeBuilder.serviceTimezone),
-            isExpress = false,
-            isLast = false,
-            status = 1,
-            station = here,
-            terminalStation = terminal,
-        )
-
-        fun scheduled(
-            trainNumber: String,
-            start: String,
-            time: String,
-        ) = SubwayTimetable(
-            seq = null,
-            stationID = "K449",
-            startStationID = start,
-            terminalStationID = "K456",
-            departureTime = LocalTime.parse(time),
-            weekday = "weekdays",
-            heading = "down",
-            station = here,
-            startStation = null,
-            terminalStation = terminal,
-            trainNumber = trainNumber,
-        )
+    @DisplayName("전철 도착 정보 조회 (실시간 열차가 있는 역을 먼저 지난 시간표는 제외)")
+    fun testGetArrivalDropsTimetableThatPassedRealtimeStationAheadOfIt() {
+        val geumjeong = anchorStation("K409", "금정")
+        val sanbon = anchorStation("K408", "산본")
+        val here = anchorStation("K449", "한대앞")
         whenever(realtimeRepository.findByStationIDAndHeadingIn("K449", listOf("down"))).thenReturn(
-            listOf(realtime("6508", 1), realtime("ABC", 2), realtime("7000", 3)),
+            listOf(
+                anchorRealtime("6508", 1, "금정"),
+                anchorRealtime("ABC", 2, "금정"), // second train at 금정, scheduled two minutes later
+                anchorRealtime("7000", 3, "금정"), // no timetable row: no anchor
+                anchorRealtime("6512", 4, "산본"),
+            ),
         )
         whenever(
-            timetableRepository.findByWeekdayAndTrainNumberIn("weekdays", setOf("6508", "ABC", "7000")),
+            timetableRepository.findByWeekdayAndTrainNumberIn("weekdays", setOf("6508", "ABC", "7000", "6512")),
         ).thenReturn(
-            listOf(scheduled("6508", "A", "09:00"), scheduled("ABC", "A", "09:00")),
+            listOf(
+                anchorScheduled("6508", geumjeong, "09:00"),
+                anchorScheduled("ABC", geumjeong, "09:02"),
+                anchorScheduled("6512", sanbon, "08:50"),
+            ),
+        )
+        whenever(
+            timetableRepository.findStopTimesByStationIDInAndHeadingInAndWeekday(
+                setOf("K409", "K408"),
+                listOf("down"),
+                "weekdays",
+            ),
+        ).thenReturn(
+            listOf(
+                anchorStop("6504", geumjeong, "08:55"), // through 금정 before 6508 -> gone
+                anchorStop("6506", geumjeong, "09:03"), // behind both trains at 금정
+                anchorStop("6510", geumjeong, "09:10"),
+                anchorStop(null, geumjeong, "08:00"), // no train number
+                anchorStop("6501", sanbon, "08:40"), // through 산본 before 6512 -> gone
+            ),
         )
         whenever(
             timetableRepository.findByStationIDAndHeadingIsInAndWeekdayAndDepartureTimeAfter(
@@ -2123,11 +2165,12 @@ class SubwayServiceTest {
             ),
         ).thenReturn(
             listOf(
-                scheduled("6504", "A", "09:10"), // same start station and series, numbered before 6508 -> gone
-                scheduled("6500", "B", "09:20"), // other start station: its own numbering
-                scheduled("6510", "A", "09:30"), // numbered after the last realtime train
-                scheduled("6404", "A", "09:40"), // other series
-                scheduled("XYZ", "A", "09:50"), // not a number
+                anchorScheduled("6504", here, "09:10"),
+                anchorScheduled("6506", here, "09:20"),
+                anchorScheduled("6510", here, "09:30"),
+                anchorScheduled("6404", here, "09:40"), // starts down the line: never stops at 금정 or 산본
+                anchorScheduled("XYZ", here, "09:50"),
+                anchorScheduled("6501", here, "09:55"),
             ),
         )
 
@@ -2141,62 +2184,27 @@ class SubwayServiceTest {
                 )[0]
                 .entries
 
-        assertEquals(listOf("6500", "6510", "6404", "XYZ"), entries.filter { !it.isRealtime }.map { it.trainNumber })
+        assertEquals(listOf("6506", "6510", "6404", "XYZ"), entries.filter { !it.isRealtime }.map { it.trainNumber })
         // Clients read origin to find trains starting at a station, so realtime rows must not get one.
-        assertEquals(listOf(null, null, null), entries.filter { it.isRealtime }.map { it.origin })
+        assertEquals(listOf(null, null, null, null), entries.filter { it.isRealtime }.map { it.origin })
     }
 
     @Test
-    @DisplayName("전철 도착 정보 조회 (다른 노선의 같은 열차 번호는 출발역 판단에 쓰지 않음)")
-    fun testGetArrivalIgnoresSameTrainNumberOnAnotherRoute() {
-        val route = SubwayRoute(id = 1004, name = "4호선", station = mutableListOf())
-        val otherRoute = SubwayRoute(id = 1075, name = "수인분당선", station = mutableListOf())
-        val terminal =
-            SubwayRouteStation("K456", 1004, "오이도", 56, Duration.ZERO, route, null, mutableListOf(), mutableListOf())
-        val here = SubwayRouteStation("K449", 1004, "한대앞", 1, Duration.ZERO, route, null, mutableListOf(), mutableListOf())
-        val other = SubwayRouteStation("K251", 1075, "한대앞", 1, Duration.ZERO, otherRoute, null, mutableListOf(), mutableListOf())
-
-        fun scheduled(
-            number: String,
-            start: String,
-            at: SubwayRouteStation,
-        ) = SubwayTimetable(
-            seq = null,
-            stationID = at.id,
-            startStationID = start,
-            terminalStationID = "K456",
-            departureTime = LocalTime.parse("09:10"),
-            weekday = "weekdays",
-            heading = "down",
-            station = at,
-            startStation = null,
-            terminalStation = terminal,
-            trainNumber = number,
-        )
+    @DisplayName("전철 도착 정보 조회 (다른 노선의 같은 이름 역은 위치로 쓰지 않음)")
+    fun testGetArrivalAnchorsOnTheRealtimeTrainsOwnRoute() {
+        val geumjeong = anchorStation("K409", "금정")
+        val otherGeumjeong = anchorStation("OTHER", "금정", anchorOtherRoute)
+        val here = anchorStation("K449", "한대앞")
         whenever(realtimeRepository.findByStationIDAndHeadingIn("K449", listOf("down"))).thenReturn(
-            listOf(
-                SubwayRealtime(
-                    stationID = "K449",
-                    heading = "down",
-                    order = 1,
-                    location = "금정",
-                    remainingStop = 3,
-                    remainingTime = Duration.ofMinutes(1),
-                    terminalStationID = "K456",
-                    trainNumber = "6508",
-                    updatedAt = ZonedDateTime.of(2026, 12, 8, 9, 6, 0, 0, LocalDateTimeBuilder.serviceTimezone),
-                    isExpress = false,
-                    isLast = false,
-                    status = 1,
-                    station = here,
-                    terminalStation = terminal,
-                ),
-            ),
+            listOf(anchorRealtime("6508", 1, "금정")),
         )
-        // The other route's row comes first; its start station must not be used for this realtime train.
+        // The other route's row comes first; its station must not be used as the train's position.
         whenever(timetableRepository.findByWeekdayAndTrainNumberIn("weekdays", setOf("6508"))).thenReturn(
-            listOf(scheduled("6508", "OTHER", other), scheduled("6508", "A", here)),
+            listOf(anchorScheduled("6508", otherGeumjeong, "09:00"), anchorScheduled("6508", geumjeong, "09:00")),
         )
+        whenever(
+            timetableRepository.findStopTimesByStationIDInAndHeadingInAndWeekday(setOf("K409"), listOf("down"), "weekdays"),
+        ).thenReturn(listOf(anchorStop("6504", geumjeong, "08:55")))
         whenever(
             timetableRepository.findByStationIDAndHeadingIsInAndWeekdayAndDepartureTimeAfter(
                 stationID = "K449",
@@ -2204,7 +2212,7 @@ class SubwayServiceTest {
                 weekday = "weekdays",
                 departureTime = LocalTime.parse("09:00"),
             ),
-        ).thenReturn(listOf(scheduled("6504", "A", here), scheduled("6506", "OTHER", here)))
+        ).thenReturn(listOf(anchorScheduled("6504", here, "09:10"), anchorScheduled("6506", here, "09:20")))
 
         val entries =
             service
@@ -2217,6 +2225,83 @@ class SubwayServiceTest {
                 .entries
 
         assertEquals(listOf("6506"), entries.filter { !it.isRealtime }.map { it.trainNumber })
+    }
+
+    @Test
+    @DisplayName("전철 도착 정보 조회 (자정을 넘기는 시각도 서비스일 기준으로 비교)")
+    fun testGetArrivalComparesAcrossMidnightByServiceDay() {
+        val geumjeong = anchorStation("K409", "금정")
+        val here = anchorStation("K449", "한대앞")
+        val reportedAt = ZonedDateTime.of(2026, 12, 9, 0, 12, 0, 0, LocalDateTimeBuilder.serviceTimezone)
+        whenever(realtimeRepository.findByStationIDAndHeadingIn("K449", listOf("down"))).thenReturn(
+            listOf(anchorRealtime("6508", 1, "금정", reportedAt)),
+        )
+        whenever(timetableRepository.findByWeekdayAndTrainNumberIn("weekdays", setOf("6508"))).thenReturn(
+            listOf(anchorScheduled("6508", geumjeong, "00:10")),
+        )
+        whenever(
+            timetableRepository.findStopTimesByStationIDInAndHeadingInAndWeekday(setOf("K409"), listOf("down"), "weekdays"),
+        ).thenReturn(
+            listOf(
+                anchorStop("6504", geumjeong, "23:50"), // before midnight: ahead of 6508
+                anchorStop("6506", geumjeong, "00:20"), // after 6508
+            ),
+        )
+        whenever(
+            timetableRepository.findByStationIDAndHeadingIsInAndWeekdayAndDepartureTimeAfter(
+                stationID = "K449",
+                heading = listOf("down"),
+                weekday = "weekdays",
+                departureTime = LocalTime.parse("00:05"),
+            ),
+        ).thenReturn(listOf(anchorScheduled("6504", here, "00:30"), anchorScheduled("6506", here, "00:40")))
+
+        val entries =
+            service
+                .getArrival(
+                    stationID = "K449",
+                    directions = listOf("down"),
+                    weekday = "weekdays",
+                    currentTime = LocalTime.parse("00:05"),
+                )[0]
+                .entries
+
+        assertEquals(listOf("6506"), entries.filter { !it.isRealtime }.map { it.trainNumber })
+    }
+
+    @Test
+    @DisplayName("전철 도착 정보 조회 (지연이 비정상인 매칭은 위치로 쓰지 않음)")
+    fun testGetArrivalIgnoresRealtimeTrainWithImplausibleDelayAsAnchor() {
+        val geumjeong = anchorStation("K409", "금정")
+        val here = anchorStation("K449", "한대앞")
+        whenever(realtimeRepository.findByStationIDAndHeadingIn("K449", listOf("down"))).thenReturn(
+            listOf(anchorRealtime("6508", 1, "금정")), // reported 09:06
+        )
+        // A row of another run: 84 minutes after the report, so the delay is rejected and so is the anchor.
+        whenever(timetableRepository.findByWeekdayAndTrainNumberIn("weekdays", setOf("6508"))).thenReturn(
+            listOf(anchorScheduled("6508", geumjeong, "10:30")),
+        )
+        whenever(
+            timetableRepository.findByStationIDAndHeadingIsInAndWeekdayAndDepartureTimeAfter(
+                stationID = "K449",
+                heading = listOf("down"),
+                weekday = "weekdays",
+                departureTime = LocalTime.parse("09:00"),
+            ),
+        ).thenReturn(listOf(anchorScheduled("6504", here, "09:10")))
+
+        val entries =
+            service
+                .getArrival(
+                    stationID = "K449",
+                    directions = listOf("down"),
+                    weekday = "weekdays",
+                    currentTime = LocalTime.parse("09:00"),
+                )[0]
+                .entries
+
+        assertEquals(listOf("6504"), entries.filter { !it.isRealtime }.map { it.trainNumber })
+        verify(timetableRepository, never()).findStopTimesByStationIDInAndHeadingInAndWeekday(any(), any(), any())
     }
 
     @Test

@@ -82,6 +82,21 @@ interface SubwayTimetableRepository : JpaRepository<SubwayTimetable, Int> {
         trainNumbers: Collection<String>,
     ): List<SubwayTimetable>
 
+    @Query(
+        """
+            SELECT new app.hyuabot.backend.database.repository.SubwayTrainStopTime(t.stationID, t.trainNumber, t.departureTime)
+            FROM subway_timetable t
+            WHERE t.stationID IN :stationIDs
+            AND t.heading IN :headings
+            AND t.weekday = :weekday
+        """,
+    )
+    fun findStopTimesByStationIDInAndHeadingInAndWeekday(
+        stationIDs: Collection<String>,
+        headings: Collection<String>,
+        weekday: String,
+    ): List<SubwayTrainStopTime>
+
     fun findByStationIDAndHeadingAndWeekdayAndDepartureTimeAfter(
         stationID: String,
         heading: String,
