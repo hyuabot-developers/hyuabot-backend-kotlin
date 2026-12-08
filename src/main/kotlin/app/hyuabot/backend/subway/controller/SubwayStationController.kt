@@ -368,6 +368,7 @@ class SubwayStationController {
                                 departureTime = LocalDateTimeBuilder.convertLocalTimeToString(it.departureTime),
                                 weekday = it.weekday,
                                 direction = it.heading,
+                                trainNumber = it.trainNumber,
                             )
                         },
                     ),
@@ -385,6 +386,7 @@ class SubwayStationController {
                                 departureTime = LocalDateTimeBuilder.convertLocalTimeToString(it.departureTime),
                                 weekday = it.weekday,
                                 direction = it.heading,
+                                trainNumber = it.trainNumber,
                             )
                         },
                     ),
@@ -402,6 +404,7 @@ class SubwayStationController {
                                 departureTime = LocalDateTimeBuilder.convertLocalTimeToString(it.departureTime),
                                 weekday = it.weekday,
                                 direction = it.heading,
+                                trainNumber = it.trainNumber,
                             )
                         },
                     ),
@@ -419,6 +422,7 @@ class SubwayStationController {
                                 departureTime = LocalDateTimeBuilder.convertLocalTimeToString(it.departureTime),
                                 weekday = it.weekday,
                                 direction = it.heading,
+                                trainNumber = it.trainNumber,
                             )
                         },
                     ),
@@ -518,6 +522,7 @@ class SubwayStationController {
                         departureTime = LocalDateTimeBuilder.convertLocalTimeToString(it.departureTime),
                         weekday = it.weekday,
                         direction = it.heading,
+                        trainNumber = it.trainNumber,
                     )
                 },
             )
@@ -601,6 +606,7 @@ class SubwayStationController {
                         departureTime = LocalDateTimeBuilder.convertLocalTimeToString(it.departureTime),
                         weekday = it.weekday,
                         direction = it.heading,
+                        trainNumber = it.trainNumber,
                     )
                 },
             )
@@ -693,6 +699,7 @@ class SubwayStationController {
                         departureTime = LocalDateTimeBuilder.convertLocalTimeToString(it.departureTime),
                         weekday = it.weekday,
                         direction = it.heading,
+                        trainNumber = it.trainNumber,
                     )
                 },
             )

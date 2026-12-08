@@ -331,6 +331,7 @@ class SubwayService(
                 station = null,
                 startStation = null,
                 terminalStation = null,
+                trainNumber = payload.trainNumber,
             ),
         )
     }
@@ -355,6 +356,7 @@ class SubwayService(
             it.departureTime = LocalTime.parse(payload.departureTime)
             it.weekday = payload.weekday
             it.heading = payload.direction
+            it.trainNumber = payload.trainNumber
             return timetableRepository.save(it)
         }
     }
@@ -422,6 +424,7 @@ class SubwayService(
                     station = null,
                     startStation = null,
                     terminalStation = null,
+                    trainNumber = payload.trainNumber,
                 )
             }
         return timetableRepository.saveAll(entities)

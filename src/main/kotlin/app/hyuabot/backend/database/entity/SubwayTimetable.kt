@@ -52,6 +52,8 @@ class SubwayTimetable(
     @OneToOne
     @JoinColumn(name = "terminal_station_id", referencedColumnName = "station_id", insertable = false, updatable = false)
     val terminalStation: SubwayRouteStation?,
+    @Column(name = "train_number", length = 10, nullable = true)
+    var trainNumber: String? = null,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

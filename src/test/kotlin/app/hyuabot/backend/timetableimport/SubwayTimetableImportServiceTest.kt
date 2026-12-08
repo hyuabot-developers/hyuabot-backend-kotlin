@@ -162,6 +162,82 @@ class SubwayTimetableImportServiceTest {
         assertEquals(0, result.deleteCount)
     }
 
+    @Test
+    fun `preview updates a row when only the train number changes`() {
+        val current = listOf(entity("A", "S", "T", "05:00:00", trainNumber = "4002"))
+        val request =
+            SubwayTimetableImportRequest(
+                stationIDs = listOf("A"),
+                entries = listOf(entry("A", "S", "T", "05:00:00", trainNumber = "4004")),
+            )
+        whenever(stationRepository.findByIdIn(any())).thenReturn(stations("A", "S", "T"))
+        whenever(timetableRepository.findByStationIDIn(listOf("A"))).thenReturn(current)
+        whenever(store.save(any(), any())).thenReturn(StoredTimetableImport("preview", ZonedDateTime.now().plusMinutes(15)))
+
+        val result = service.preview(request)
+
+        assertEquals(1, result.updateCount)
+        assertEquals(0, result.unchangedCount)
+    }
+
+    @Test
+    fun `blank train number equals a missing train number`() {
+        val current = listOf(entity("A", "S", "T", "05:00:00"))
+        val request =
+            SubwayTimetableImportRequest(
+                stationIDs = listOf("A"),
+                entries = listOf(entry("A", "S", "T", "05:00:00", trainNumber = " ")),
+            )
+        whenever(stationRepository.findByIdIn(any())).thenReturn(stations("A", "S", "T"))
+        whenever(timetableRepository.findByStationIDIn(listOf("A"))).thenReturn(current)
+        whenever(store.save(any(), any())).thenReturn(StoredTimetableImport("preview", ZonedDateTime.now().plusMinutes(15)))
+
+        val result = service.preview(request)
+
+        assertEquals(0, result.updateCount)
+        assertEquals(1, result.unchangedCount)
+    }
+
+    @Test
+    fun `preview rejects malformed and duplicated train numbers`() {
+        val request =
+            SubwayTimetableImportRequest(
+                stationIDs = listOf("A"),
+                entries =
+                    listOf(
+                        entry("A", "S", "T", "05:00:00", trainNumber = "S4002"),
+                        entry("A", "S", "T", "06:00:00", trainNumber = "4004"),
+                        entry("A", "S", "T", "07:00:00", direction = "down", trainNumber = "4004"),
+                        entry("A", "S", "T", "07:00:00", weekday = "weekends", trainNumber = "4004"),
+                    ),
+            )
+        whenever(stationRepository.findByIdIn(any())).thenReturn(stations("A", "S", "T"))
+
+        val result = service.preview(request)
+
+        assertNull(result.previewID)
+        assertEquals(listOf("INVALID_TRAIN_NUMBER", "DUPLICATE_TRAIN_NUMBER"), result.errors.map { it.code })
+    }
+
+    @Test
+    fun `apply stores the normalized train number`() {
+        val request =
+            SubwayTimetableImportRequest(
+                stationIDs = listOf("A"),
+                entries = listOf(entry("A", "S", "T", "05:00:00", trainNumber = " 4002 ")),
+            )
+        val snapshot =
+            SubwayTimetableImportSnapshot(request, fingerprint(emptyList()), TimetableImportApplyResponse(1, 0, 0, 0))
+        whenever(store.load("subway", "p", SubwayTimetableImportSnapshot::class.java)).thenReturn(snapshot)
+        whenever(timetableRepository.findByStationIDInForUpdate(listOf("A"))).thenReturn(emptyList())
+
+        service.apply("p")
+
+        val saved = argumentCaptor<List<SubwayTimetable>>()
+        verify(timetableRepository).saveAll(saved.capture())
+        assertEquals("4002", saved.firstValue.single().trainNumber)
+    }
+
     private fun entry(
         station: String,
         start: String,
@@ -169,14 +245,16 @@ class SubwayTimetableImportServiceTest {
         time: String,
         weekday: String = "weekdays",
         direction: String = "up",
-    ) = BulkSubwayTimetableCreateRequest(station, start, terminal, time, weekday, direction)
+        trainNumber: String? = null,
+    ) = BulkSubwayTimetableCreateRequest(station, start, terminal, time, weekday, direction, trainNumber)
 
     private fun entity(
         station: String,
         start: String,
         terminal: String,
         time: String,
-    ) = SubwayTimetable(null, station, start, terminal, LocalTime.parse(time), "weekdays", "up", null, null, null)
+        trainNumber: String? = null,
+    ) = SubwayTimetable(null, station, start, terminal, LocalTime.parse(time), "weekdays", "up", null, null, null, trainNumber)
 
     private fun stations(vararg ids: String) =
         ids.map { id -> SubwayRouteStation(id, 1, id, 1, Duration.ZERO, null, null, mutableListOf(), mutableListOf()) }
@@ -184,7 +262,7 @@ class SubwayTimetableImportServiceTest {
     private fun fingerprint(values: List<SubwayTimetable>) =
         TimetableImportSupport.fingerprint(
             values.map {
-                "${it.stationID}|${it.weekday}|${it.heading}|${it.departureTime}|${it.startStationID}|${it.terminalStationID}"
+                "${it.stationID}|${it.weekday}|${it.heading}|${it.departureTime}|${it.startStationID}|${it.terminalStationID}|${it.trainNumber.orEmpty()}"
             },
         )
 }
