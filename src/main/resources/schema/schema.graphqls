@@ -468,6 +468,8 @@ type SubwayArrival {
     messageDetail: String
     seconds: Int
     arrivalCode: Int
+    """Minutes behind the timetable at the train's current station (negative: ahead). Null when unknown."""
+    delayMinutes: Int
 }
 
 type SubwayStationFacility {

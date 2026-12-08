@@ -69,6 +69,19 @@ interface SubwayTimetableRepository : JpaRepository<SubwayTimetable, Int> {
         weekdayList: List<String>,
     ): List<SubwayTimetable>
 
+    @Query(
+        """
+            SELECT t FROM subway_timetable t
+            JOIN FETCH t.station s
+            WHERE t.weekday = :weekday
+            AND t.trainNumber IN :trainNumbers
+        """,
+    )
+    fun findByWeekdayAndTrainNumberIn(
+        weekday: String,
+        trainNumbers: Collection<String>,
+    ): List<SubwayTimetable>
+
     fun findByStationIDAndHeadingAndWeekdayAndDepartureTimeAfter(
         stationID: String,
         heading: String,

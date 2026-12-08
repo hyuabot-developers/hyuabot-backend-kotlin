@@ -498,6 +498,7 @@ class SubwayService(
                 remaining + afterMidnight
             }
         val timetableGroups = timetableEntries.groupBy { it.heading }
+        val delays = realtimeDelays(realtimeGroups.values.flatten(), weekday)
         return directions.map { direction ->
             val realtimeArrivals =
                 realtimeGroups[direction].orEmpty().map { realtime ->
@@ -516,6 +517,7 @@ class SubwayService(
                         messageDetail = realtime.arrivalMessageDetail,
                         seconds = realtime.remainingSeconds,
                         arrivalCode = realtime.arrivalCode,
+                        delayMinutes = delays[realtime],
                     )
                 }
             val startSvcSecs = timetableStartSvcSecsMap[direction]!!
@@ -531,7 +533,7 @@ class SubwayService(
                             isRealtime = false,
                             location = null,
                             stops = null,
-                            trainNumber = null,
+                            trainNumber = timetable.trainNumber,
                             isExpress = null,
                             isLast = null,
                             status = null,
@@ -547,6 +549,32 @@ class SubwayService(
                 entries = if (limit != null) allArrivals.take(limit) else allArrivals,
             )
         }
+    }
+
+    /**
+     * Delay of each realtime train at the station it was last reported at, from the timetable of the same train
+     * number. Trains without a timetable row at that station (or with an implausible result) are left out.
+     */
+    private fun realtimeDelays(
+        realtimes: List<SubwayRealtime>,
+        weekday: String,
+    ): Map<SubwayRealtime, Int> {
+        if (realtimes.isEmpty()) return emptyMap()
+        val scheduleByTrain =
+            timetableRepository
+                .findByWeekdayAndTrainNumberIn(weekday, realtimes.map { it.trainNumber }.toSet())
+                .groupBy { it.trainNumber }
+        return realtimes
+            .mapNotNull { realtime ->
+                val scheduledAt =
+                    scheduleByTrain[realtime.trainNumber]
+                        .orEmpty()
+                        .firstOrNull {
+                            it.station!!.name == realtime.location && it.station!!.routeID == realtime.station!!.routeID
+                        }?.departureTime
+                val reportedAt = realtime.updatedAt.withZoneSameInstant(LocalDateTimeBuilder.serviceTimezone).toLocalTime()
+                SubwayDelay.minutes(reportedAt, scheduledAt)?.let { realtime to it }
+            }.toMap()
     }
 
     private fun SubwayRouteStation.toSubwayStation() =
