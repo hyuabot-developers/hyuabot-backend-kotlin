@@ -3553,6 +3553,21 @@ class SubwayServiceTest {
     }
 
     @Test
+    @DisplayName("지하철 시간표 DTO 배치 조회 - 열차번호를 내려준다")
+    fun testGetTimetableViewsExposesTrainNumber() {
+        val key = SubwayTimetableKey(stationID = "K449", directions = listOf("up"), weekdays = listOf("weekdays"))
+        whenever(
+            timetableRepository.findByStationIdInAndHeadingInAndWeekdayIn(
+                stationIDList = listOf("K449"),
+                directions = listOf("up"),
+                weekdayList = listOf("weekdays"),
+            ),
+        ).thenReturn(listOf(timetableRow().apply { trainNumber = "6543" }, timetableRow()))
+        val list = service.getTimetableViews(setOf(key)).getValue(key)
+        assertEquals(listOf("6543", null), list.map { it.trainNumber })
+    }
+
+    @Test
     @DisplayName("지하철 시간표 DTO 배치 조회 - 캐시 히트")
     fun testGetTimetableViewsCacheHit() {
         val key = SubwayTimetableKey(stationID = "K449", directions = listOf("up"), weekdays = listOf("weekdays"))

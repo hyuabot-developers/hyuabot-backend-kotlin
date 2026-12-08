@@ -298,6 +298,7 @@ class SubwayService(
             direction = heading,
             origin = SubwayOriginTerminal(stationID = startStation!!.id, name = startStation!!.name),
             terminal = SubwayOriginTerminal(stationID = terminalStation!!.id, name = terminalStation!!.name),
+            trainNumber = trainNumber,
         )
 
     @CacheEvict(cacheNames = ["subwayTimetable"], allEntries = true)
