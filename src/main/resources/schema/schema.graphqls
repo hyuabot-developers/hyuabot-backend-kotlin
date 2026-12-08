@@ -446,6 +446,8 @@ type SubwayTimetable {
     direction: String!
     origin: SubwayOriginTerminal!
     terminal: SubwayOriginTerminal!
+    """Train number of this run (the Excel row's 열차번호); null for rows imported without one."""
+    trainNumber: String
 }
 
 type SubwayArrivalGroup {
