@@ -502,7 +502,8 @@ class SubwayService(
         val scheduleByTrain = scheduleByTrainNumber(realtimes, weekday)
         val delays = realtimeDelays(realtimes, scheduleByTrain)
         val realtimeTrainNumbers = realtimes.map { it.trainNumber }.toSet()
-        val lastRealtimeNumbers = lastRealtimeNumbersByOriginAndSeries(realtimes, scheduleByTrain)
+        val anchors = realtimeAnchors(delays.keys, scheduleByTrain)
+        val scheduleAtAnchors = scheduledSecondsAtAnchors(anchors, directions, weekday)
         return directions.map { direction ->
             val realtimeArrivals =
                 realtimeGroups[direction].orEmpty().map { realtime ->
@@ -530,14 +531,14 @@ class SubwayService(
                     .orEmpty()
                     .filter { timetable ->
                         // A numbered train is the same train as a realtime row with that number, so it is listed
-                        // only when the realtime feed does not already have it and it is not numbered before the last
-                        // realtime train of its start station and series (that one has already gone by). Unnumbered
-                        // rows fall back to the time heuristic: hide anything the realtime rows are expected to cover.
+                        // only when the realtime feed does not already have it and it did not pass a realtime train's
+                        // current station ahead of that train (it has already gone by). Unnumbered rows fall back to
+                        // the time heuristic: hide anything the realtime rows are expected to cover.
                         val trainNumber = timetable.trainNumber
                         if (trainNumber == null) {
                             timetable.startStationID == stationID || toServiceSeconds(timetable.departureTime) > startSvcSecs
                         } else {
-                            trainNumber !in realtimeTrainNumbers && !timetable.hasAlreadyPassed(lastRealtimeNumbers)
+                            trainNumber !in realtimeTrainNumbers && !hasAlreadyPassed(trainNumber, anchors, scheduleAtAnchors)
                         }
                     }.map { timetable ->
                         SubwayArrival(
@@ -575,6 +576,17 @@ class SubwayService(
             .groupBy { it.trainNumber }
     }
 
+    /** The timetable row of a realtime train at the station it was last reported at. */
+    private fun scheduledAtLocation(
+        realtime: SubwayRealtime,
+        scheduleByTrain: Map<String?, List<SubwayTimetable>>,
+    ): SubwayTimetable? =
+        scheduleByTrain[realtime.trainNumber]
+            .orEmpty()
+            .firstOrNull {
+                it.station!!.name == realtime.location && it.station!!.routeID == realtime.station!!.routeID
+            }
+
     /**
      * Delay of each realtime train at the station it was last reported at, from the timetable of the same train
      * number. Trains without a timetable row at that station (or with an implausible result) are left out.
@@ -585,56 +597,61 @@ class SubwayService(
     ): Map<SubwayRealtime, Int> =
         realtimes
             .mapNotNull { realtime ->
-                val scheduledAt =
-                    scheduleByTrain[realtime.trainNumber]
-                        .orEmpty()
-                        .firstOrNull {
-                            it.station!!.name == realtime.location && it.station!!.routeID == realtime.station!!.routeID
-                        }?.departureTime
+                val scheduledAt = scheduledAtLocation(realtime, scheduleByTrain)?.departureTime
                 val reportedAt = realtime.updatedAt.withZoneSameInstant(LocalDateTimeBuilder.serviceTimezone).toLocalTime()
                 SubwayDelay.minutes(reportedAt, scheduledAt)?.let { realtime to it }
             }.toMap()
 
-    /**
-     * Highest realtime train number per (start station, series). A series is `number / 100` (the leading two
-     * digits of a four digit train number); numbers rise in running order within a series and start station, which is not true
-     * across start stations (a short working from a mid-line station is numbered independently of through trains).
-     * The start station of a realtime train comes from the timetable row of the same number.
-     */
-    private fun lastRealtimeNumbersByOriginAndSeries(
-        realtimes: List<SubwayRealtime>,
-        scheduleByTrain: Map<String?, List<SubwayTimetable>>,
-    ): Map<Pair<String, Int>, Int> =
-        realtimes
-            .mapNotNull { realtime ->
-                val number = realtime.trainNumber.toIntOrNull() ?: return@mapNotNull null
-                val origin =
-                    scheduleByTrain[realtime.trainNumber]
-                        ?.firstOrNull { it.station!!.routeID == realtime.station!!.routeID }
-                        ?.startStationID
-                        ?: return@mapNotNull null
-                (origin to number / TRAIN_SERIES_DIVISOR) to number
-            }.groupBy({ it.first }, { it.second })
-            .mapValues { (_, numbers) -> numbers.max() }
+    /** A station a realtime train is at, and when that train is scheduled there (service-day seconds). */
+    private data class RealtimeAnchor(
+        val stationID: String,
+        val scheduledSecs: Long,
+    )
 
     /**
-     * A realtime train has left its start station, so a timetable-only train from the same start station and series
-     * must be numbered after the last such realtime train. A lower number has already gone by, or is a train the
-     * realtime feed lost track of.
+     * Only realtime trains with a plausible delay are used (see [SubwayDelay]): a train matched to a row of the wrong
+     * day type or run would otherwise hide every train scheduled before that row.
      */
-    private fun SubwayTimetable.hasAlreadyPassed(lastRealtimeNumbers: Map<Pair<String, Int>, Int>): Boolean {
-        val number = trainNumber?.toIntOrNull() ?: return false
-        val lastRealtimeNumber = lastRealtimeNumbers[startStationID to number / TRAIN_SERIES_DIVISOR] ?: return false
-        return number < lastRealtimeNumber
+    private fun realtimeAnchors(
+        realtimes: Collection<SubwayRealtime>,
+        scheduleByTrain: Map<String?, List<SubwayTimetable>>,
+    ): List<RealtimeAnchor> =
+        realtimes
+            .mapNotNull { scheduledAtLocation(it, scheduleByTrain) }
+            .map { RealtimeAnchor(it.stationID, toServiceSeconds(it.departureTime)) }
+            .distinct()
+
+    /** Scheduled time (service-day seconds) of every train at the stations the realtime trains are at. */
+    private fun scheduledSecondsAtAnchors(
+        anchors: List<RealtimeAnchor>,
+        directions: List<String>,
+        weekday: String,
+    ): Map<Pair<String, String>, Long> {
+        if (anchors.isEmpty()) return emptyMap()
+        return timetableRepository
+            .findStopTimesByStationIDInAndHeadingInAndWeekday(anchors.map { it.stationID }.toSet(), directions, weekday)
+            .mapNotNull { stop -> stop.trainNumber?.let { (stop.stationID to it) to toServiceSeconds(stop.departureTime) } }
+            .toMap()
     }
+
+    /**
+     * A realtime train is running, so a timetable-only train that is scheduled through the realtime train's current
+     * station before it is ahead of it: it has already gone by, or is a train the realtime feed lost track of. A
+     * train that does not stop at that station (it may start further down the line) is not compared.
+     */
+    private fun hasAlreadyPassed(
+        trainNumber: String,
+        anchors: List<RealtimeAnchor>,
+        scheduleAtAnchors: Map<Pair<String, String>, Long>,
+    ): Boolean =
+        anchors.any { anchor ->
+            val scheduledSecs = scheduleAtAnchors[anchor.stationID to trainNumber]
+            scheduledSecs != null && scheduledSecs < anchor.scheduledSecs
+        }
 
     private fun SubwayRouteStation.toSubwayStation() =
         SubwayOriginTerminal(
             stationID = id,
             name = name,
         )
-
-    private companion object {
-        const val TRAIN_SERIES_DIVISOR = 100
-    }
 }
