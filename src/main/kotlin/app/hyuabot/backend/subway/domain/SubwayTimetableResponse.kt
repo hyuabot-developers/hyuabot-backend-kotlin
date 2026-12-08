@@ -17,4 +17,6 @@ data class SubwayTimetableResponse(
     val weekday: String,
     @get:Schema(description = "상행/하행 구분", example = "up")
     val direction: String,
+    @get:Schema(description = "열차 번호 (운영사 접두사 제외)", example = "4002", nullable = true)
+    val trainNumber: String? = null,
 )

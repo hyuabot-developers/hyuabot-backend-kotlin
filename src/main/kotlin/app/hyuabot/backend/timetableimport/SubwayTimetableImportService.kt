@@ -36,7 +36,9 @@ class SubwayTimetableImportService(
                 .filter { timetableKey ->
                     val incoming = incomingByKey.getValue(timetableKey)
                     val existing = currentByKey.getValue(timetableKey)
-                    incoming.startStationID != existing.startStationID || incoming.terminalStationID != existing.terminalStationID
+                    incoming.startStationID != existing.startStationID ||
+                        incoming.terminalStationID != existing.terminalStationID ||
+                        normalizeTrainNumber(incoming.trainNumber) != existing.trainNumber
                 }.toSet()
         val unchangedCount = incomingByKey.keys.intersect(currentByKey.keys).size - updateKeys.size
         val result =
@@ -128,6 +130,11 @@ class SubwayTimetableImportService(
             }
             if (entry.weekday !in WEEKDAYS) issues += TimetableImportIssue(row, "INVALID_WEEKDAY", "요일 구분이 올바르지 않습니다.")
             if (entry.direction !in DIRECTIONS) issues += TimetableImportIssue(row, "INVALID_DIRECTION", "행선 구분이 올바르지 않습니다.")
+            normalizeTrainNumber(entry.trainNumber)?.let { trainNumber ->
+                if (!TRAIN_NUMBER_PATTERN.matches(trainNumber)) {
+                    issues += TimetableImportIssue(row, "INVALID_TRAIN_NUMBER", "열차 번호는 접두사 없이 숫자 1~10자리여야 합니다: $trainNumber")
+                }
+            }
             listOf(entry.stationID, entry.startStationID, entry.terminalStationID)
                 .filterNot(existingStationIDs::contains)
                 .distinct()
@@ -141,6 +148,20 @@ class SubwayTimetableImportService(
             .forEach { (_, entries) ->
                 issues += TimetableImportIssue(null, "DUPLICATE_ENTRY", "중복된 시간표가 ${entries.size}건 있습니다: ${entries.first().description()}")
             }
+        request.entries
+            .mapNotNull { entry ->
+                normalizeTrainNumber(entry.trainNumber)?.let { trainNumber -> Triple(entry.stationID, entry.weekday, trainNumber) }
+            }.groupingBy { it }
+            .eachCount()
+            .filter { (_, count) -> count > 1 }
+            .forEach { (trainKey, count) ->
+                issues +=
+                    TimetableImportIssue(
+                        null,
+                        "DUPLICATE_TRAIN_NUMBER",
+                        "같은 역·요일 구분에 열차 번호가 중복됩니다: ${trainKey.first} · ${trainKey.second} · ${trainKey.third} (${count}건)",
+                    )
+            }
         return issues
     }
 
@@ -148,7 +169,9 @@ class SubwayTimetableImportService(
         TimetableImportPreviewResponse(null, null, 0, 0, 0, 0, errors, emptyList(), emptyList())
 
     private fun fingerprint(timetables: List<SubwayTimetable>) =
-        TimetableImportSupport.fingerprint(timetables.map { "${key(it)}|${it.startStationID}|${it.terminalStationID}" })
+        TimetableImportSupport.fingerprint(
+            timetables.map { "${key(it)}|${it.startStationID}|${it.terminalStationID}|${it.trainNumber.orEmpty()}" },
+        )
 
     private fun key(timetable: SubwayTimetable) =
         "${timetable.stationID}|${timetable.weekday}|${timetable.heading}|${timetable.departureTime}"
@@ -156,9 +179,18 @@ class SubwayTimetableImportService(
     private fun key(timetable: BulkSubwayTimetableCreateRequest) =
         "${timetable.stationID}|${timetable.weekday}|${timetable.direction}|${LocalTime.parse(timetable.departureTime)}"
 
-    private fun SubwayTimetable.description() = "$startStationID → $terminalStationID"
+    private fun SubwayTimetable.description() = describe(startStationID, terminalStationID, trainNumber)
 
-    private fun BulkSubwayTimetableCreateRequest.description() = "$startStationID → $terminalStationID"
+    private fun BulkSubwayTimetableCreateRequest.description() =
+        describe(startStationID, terminalStationID, normalizeTrainNumber(trainNumber))
+
+    private fun describe(
+        start: String,
+        terminal: String,
+        trainNumber: String?,
+    ) = if (trainNumber == null) "$start → $terminal" else "$start → $terminal ($trainNumber)"
+
+    private fun normalizeTrainNumber(trainNumber: String?) = trainNumber?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun change(
         type: String,
@@ -180,6 +212,7 @@ class SubwayTimetableImportService(
             station = null,
             startStation = null,
             terminalStation = null,
+            trainNumber = normalizeTrainNumber(payload.trainNumber),
         )
 
     companion object {
@@ -187,5 +220,6 @@ class SubwayTimetableImportService(
         private const val SAMPLE_LIMIT = 20
         private val WEEKDAYS = setOf("weekdays", "weekends")
         private val DIRECTIONS = setOf("up", "down")
+        private val TRAIN_NUMBER_PATTERN = Regex("^[0-9]{1,10}$")
     }
 }
