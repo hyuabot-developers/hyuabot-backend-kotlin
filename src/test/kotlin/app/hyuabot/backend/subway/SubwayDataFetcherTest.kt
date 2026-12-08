@@ -1051,6 +1051,61 @@ class SubwayDataFetcherTest {
     }
 
     @Test
+    @DisplayName("전철 도착 정보 조회 - 실시간과 번호 있는 시간표를 시간순으로 정렬하고 같은 분이면 실시간 우선")
+    fun testSubwayArrivalIsChronologicalAcrossRealtimeAndNumberedTimetable() {
+        whenever(publicHolidayService.findPublicHoliday(any())).thenReturn(null)
+        whenever(subwayService.getStationViews(listOf(station.id))).thenReturn(listOf(createStationView()))
+        val terminal = SubwayOriginTerminal(stationID = terminalStation.id, name = terminalStation.name)
+        whenever(
+            subwayService.getArrival(
+                eq(station.id),
+                directions = eq(listOf("up", "0")),
+                weekday = eq("weekdays"),
+                limit = isNull(),
+                currentTime = any(),
+            ),
+        ).thenReturn(
+            listOf(
+                SubwayArrivalGroup(
+                    direction = "up",
+                    entries =
+                        listOf(
+                            SubwayArrival(minutes = 2, terminal = terminal, isRealtime = false, trainNumber = "6433"),
+                            SubwayArrival(minutes = 9, terminal = terminal, isRealtime = false, trainNumber = "6435"),
+                            SubwayArrival(minutes = 48, terminal = terminal, isRealtime = false, trainNumber = "6437"),
+                        ),
+                ),
+                SubwayArrivalGroup(
+                    direction = "0",
+                    entries =
+                        listOf(
+                            SubwayArrival(minutes = 9, terminal = terminal, isRealtime = true, location = "안산", trainNumber = "4557"),
+                            SubwayArrival(minutes = 114, terminal = terminal, isRealtime = true, location = "한티", trainNumber = "6543"),
+                        ),
+                ),
+            ),
+        )
+
+        val result =
+            dgsQueryExecutor.executeAndExtractJsonPath<List<Map<String, Any>>>(
+                """
+                {
+                    subway(input: {
+                        keys: [{ stationID: "K449", direction: ["up"], weekdays: ["weekdays"], limit: 10 }],
+                    }) {
+                        arrival { entries { minutes isRealtime } }
+                    }
+                }
+                """.trimIndent(),
+                "data.subway",
+            )
+
+        val entries = ((result[0]["arrival"] as List<*>)[0] as Map<*, *>)["entries"] as List<*>
+        assertEquals(listOf(2, 9, 9, 48, 114), entries.map { (it as Map<*, *>)["minutes"] })
+        assertEquals(listOf(false, true, false, false, true), entries.map { (it as Map<*, *>)["isRealtime"] })
+    }
+
+    @Test
     @DisplayName("전철 도착 정보 조회 (여러 요일 필터링)")
     fun testSubwayMultipleWeekdayFilter() {
         whenever(subwayService.getStationViews(listOf(station.id))).thenReturn(listOf(createStationView()))
