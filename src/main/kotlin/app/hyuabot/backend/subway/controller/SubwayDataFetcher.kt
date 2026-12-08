@@ -174,7 +174,7 @@ class SubwayDataFetcher(
                             it.terminal.stationID,
                         )
                     }.filterTimetableAfterRealtime()
-                    .sortedWith(compareBy<SubwayArrival> { !it.isRealtime }.thenBy { it.minutes })
+                    .sortedWith(compareBy<SubwayArrival> { it.minutes }.thenBy { !it.isRealtime })
                     .let { entries ->
                         val after = dfe.subwayQueryContext().after[station.stationID]
                         val filtered =
