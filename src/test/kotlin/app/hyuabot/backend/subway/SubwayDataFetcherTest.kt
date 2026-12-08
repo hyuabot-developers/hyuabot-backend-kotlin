@@ -1028,6 +1028,29 @@ class SubwayDataFetcherTest {
     }
 
     @Test
+    @DisplayName("전철 도착 정보 필터 - 열차 번호가 있는 시간표는 시간표 간격과 무관하게 유지")
+    fun testFilterKeepsNumberedTimetableInsideRealtimeWindow() {
+        val fetcher = SubwayDataFetcher(subwayService, publicHolidayService, subwayStationNameService)
+        val method =
+            SubwayDataFetcher::class.java.getDeclaredMethod(
+                "filterTimetableAfterRealtime",
+                List::class.java,
+            )
+        method.isAccessible = true
+        val terminal = SubwayOriginTerminal(stationID = terminalStation.id, name = terminalStation.name)
+        val entries =
+            listOf(
+                SubwayArrival(minutes = 16, terminal = terminal, isRealtime = true, location = "정왕"),
+                SubwayArrival(minutes = 10, terminal = terminal, isRealtime = false, trainNumber = "4100"),
+                SubwayArrival(minutes = 12, terminal = terminal, isRealtime = false),
+            )
+
+        val result = method.invoke(fetcher, entries) as List<*>
+
+        assertEquals(listOf(entries[0], entries[1]), result)
+    }
+
+    @Test
     @DisplayName("전철 도착 정보 조회 (여러 요일 필터링)")
     fun testSubwayMultipleWeekdayFilter() {
         whenever(subwayService.getStationViews(listOf(station.id))).thenReturn(listOf(createStationView()))

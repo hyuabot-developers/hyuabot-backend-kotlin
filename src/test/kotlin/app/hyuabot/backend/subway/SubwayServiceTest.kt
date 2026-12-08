@@ -2062,6 +2062,93 @@ class SubwayServiceTest {
     }
 
     @Test
+    @DisplayName("전철 도착 정보 조회 (열차 번호로 실시간과 중복되는 시간표 제외)")
+    fun testGetArrivalDeduplicatesTimetableByTrainNumber() {
+        val route = SubwayRoute(id = 1004, name = "4호선", station = mutableListOf())
+        val terminal =
+            SubwayRouteStation(
+                id = "K456",
+                routeID = 1004,
+                name = "오이도",
+                order = 56,
+                cumulativeTime = Duration.ZERO,
+                route = route,
+                stationName = null,
+                realtime = mutableListOf(),
+                timetable = mutableListOf(),
+            )
+
+        fun realtime(
+            trainNumber: String,
+            minutes: Long,
+        ) = SubwayRealtime(
+            stationID = "K449",
+            heading = "down",
+            order = minutes.toInt(),
+            location = "금정",
+            remainingStop = 3,
+            remainingTime = Duration.ofMinutes(minutes),
+            terminalStationID = "K456",
+            trainNumber = trainNumber,
+            updatedAt = ZonedDateTime.now(),
+            isExpress = false,
+            isLast = false,
+            status = 1,
+            station = null,
+            terminalStation = terminal,
+        )
+
+        fun scheduled(
+            trainNumber: String?,
+            time: String,
+        ) = SubwayTimetable(
+            seq = null,
+            stationID = "K449",
+            startStationID = "K409",
+            terminalStationID = "K456",
+            departureTime = LocalTime.parse(time),
+            weekday = "weekdays",
+            heading = "down",
+            station = null,
+            startStation = null,
+            terminalStation = terminal,
+            trainNumber = trainNumber,
+        )
+        whenever(realtimeRepository.findByStationIDAndHeadingIn("K449", listOf("down"))).thenReturn(
+            listOf(realtime("4001", 20), realtime("4002", 30)),
+        )
+        whenever(
+            timetableRepository.findByStationIDAndHeadingIsInAndWeekdayAndDepartureTimeAfter(
+                stationID = "K449",
+                heading = listOf("down"),
+                weekday = "weekdays",
+                departureTime = LocalTime.parse("09:00"),
+            ),
+        ).thenReturn(
+            listOf(
+                scheduled("4001", "09:12"), // same train as a realtime row: dropped
+                scheduled("4100", "09:10"), // numbered, not in the realtime feed: kept although before the last realtime row
+                scheduled(null, "09:15"), // unnumbered and inside the realtime window: hidden by the time heuristic
+                scheduled(null, "10:00"), // unnumbered and after the window: kept
+            ),
+        )
+
+        val timetable =
+            service
+                .getArrival(
+                    stationID = "K449",
+                    directions = listOf("down"),
+                    weekday = "weekdays",
+                    currentTime = LocalTime.parse("09:00"),
+                )[0]
+                .entries
+                .filter { !it.isRealtime }
+
+        assertEquals(listOf("4100", null), timetable.map { it.trainNumber })
+        assertEquals(listOf(10, 60), timetable.map { it.minutes })
+    }
+
+    @Test
     @DisplayName("전철 도착 정보 조회 (정상 - Limit 적용)")
     fun testGetArrivalWithLimit() {
         val now = LocalTime.parse("09:00")
