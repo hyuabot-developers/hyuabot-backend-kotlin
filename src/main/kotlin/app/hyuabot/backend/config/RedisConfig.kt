@@ -26,6 +26,7 @@ class RedisConfig(
             keySerializer = StringRedisSerializer()
             valueSerializer = StringRedisSerializer()
             hashKeySerializer = StringRedisSerializer()
+            hashValueSerializer = StringRedisSerializer()
         }
 
     @Bean
