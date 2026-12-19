@@ -39,6 +39,12 @@ class ShuttleLiveActivityService(
                 .map { date ->
                     taskScheduler.schedule(
                         {
+                            // The scheduled sends live in this pod's memory, but an unregister or a newer
+                            // registration for the same key may be handled by another replica. Redis holds
+                            // the current owner, so skip the send once this registration is no longer it.
+                            if (redisTemplate.opsForValue().get(redisKey(request.key)) != request.pushToken) {
+                                return@schedule
+                            }
                             apnsLiveActivityService.sendUpdate(
                                 token = request.pushToken,
                                 apnsEnvironment = request.apnsEnvironment,
