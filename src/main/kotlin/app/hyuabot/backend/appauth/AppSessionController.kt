@@ -6,6 +6,7 @@ import app.hyuabot.backend.utility.ResponseBuilder
 import io.micrometer.core.instrument.MeterRegistry
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
@@ -43,6 +44,8 @@ class AppSessionController(
     private val clientIpResolver: ClientIpResolver,
     private val counter: FixedWindowCounter,
     private val meterRegistry: MeterRegistry,
+    // Generous because carrier NAT puts many devices behind one address, and devices renew sessions together after a release.
+    @param:Value("\${app-auth.session-requests-per-ip:300}") private val sessionRequestsPerIp: Long,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
@@ -52,7 +55,7 @@ class AppSessionController(
         httpRequest: HttpServletRequest,
     ): ResponseEntity<*> {
         val clientIp = clientIpResolver.resolve(httpRequest)
-        if (clientIp != null && counter.increment("$RATE_KEY_PREFIX:$clientIp", RATE_WINDOW) > RATE_LIMIT) {
+        if (clientIp != null && counter.increment("$RATE_KEY_PREFIX:$clientIp", RATE_WINDOW) > sessionRequestsPerIp) {
             return reject(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS")
         }
         if (!appTokenService.enabled) return reject(HttpStatus.SERVICE_UNAVAILABLE, "APP_SESSION_UNAVAILABLE")
@@ -95,7 +98,6 @@ class AppSessionController(
         const val METRIC = "app.session.requests"
         private const val RATE_KEY_PREFIX = "app-session:rate"
         private val RATE_WINDOW: Duration = Duration.ofMinutes(10)
-        private const val RATE_LIMIT = 20L
         private const val MAX_TOKEN_LENGTH = 8192
     }
 }

@@ -31,7 +31,7 @@ class AppSessionControllerTest {
     private val installationId = "11111111-1111-1111-1111-111111111111"
 
     private fun controller(service: AppTokenService = tokenService) =
-        AppSessionController(verifier, service, allowedApps, resolver, counter, meterRegistry)
+        AppSessionController(verifier, service, allowedApps, resolver, counter, meterRegistry, 20)
 
     private fun call(
         request: AppSessionRequest = AppSessionRequest("app-check-token", installationId),
