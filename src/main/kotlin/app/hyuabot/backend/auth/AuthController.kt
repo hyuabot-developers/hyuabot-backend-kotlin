@@ -10,6 +10,7 @@ import app.hyuabot.backend.auth.exception.DuplicateEmailException
 import app.hyuabot.backend.auth.exception.InvalidInvitationException
 import app.hyuabot.backend.auth.exception.InvalidUserInputException
 import app.hyuabot.backend.security.AuthCookieProvider
+import app.hyuabot.backend.security.ClientIpResolver
 import app.hyuabot.backend.security.JWTUser
 import app.hyuabot.backend.security.effectivePermissions
 import app.hyuabot.backend.utility.ResponseBuilder
@@ -24,6 +25,7 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -49,6 +51,10 @@ class AuthController {
     @Autowired private lateinit var invitationService: UserInvitationService
 
     @Autowired private lateinit var authCookieProvider: AuthCookieProvider
+
+    @Autowired private lateinit var clientIpResolver: ClientIpResolver
+
+    @Autowired private lateinit var loginAttemptLimiter: LoginAttemptLimiter
     private val logger = LoggerFactory.getLogger(javaClass)
 
     @PostMapping("/account-setup/validate")
@@ -135,9 +141,21 @@ class AuthController {
     )
     fun login(
         @ModelAttribute payload: LoginRequest,
+        request: HttpServletRequest,
     ): ResponseEntity<ResponseBuilder.Message> {
+        val clientIp = clientIpResolver.resolve(request)
+        val decision = loginAttemptLimiter.check(clientIp, payload.username)
+        if (!decision.allowed) {
+            logger.warn("Login throttled for client {}", clientIp ?: "unknown")
+            return ResponseEntity
+                .status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, decision.retryAfter.seconds.toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(ResponseBuilder.Message("TOO_MANY_LOGIN_ATTEMPTS"))
+        }
         try {
             authService.login(payload.username, payload.password).let {
+                loginAttemptLimiter.recordSuccess(clientIp, payload.username)
                 val accessTokenCookie = authCookieProvider.accessTokenCookie(it.accessToken)
                 val refreshTokenCookie = authCookieProvider.refreshTokenCookie(it.refreshToken)
                 return ResponseBuilder
@@ -148,6 +166,8 @@ class AuthController {
                     )
             }
         } catch (_: BadCredentialsException) {
+            loginAttemptLimiter.recordFailure(clientIp, payload.username)
+            logger.warn("Failed login from client {}", clientIp ?: "unknown")
             return ResponseBuilder.response(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED")
         } catch (e: Exception) {
             logger.error("Login failed: ${e.message}", e)

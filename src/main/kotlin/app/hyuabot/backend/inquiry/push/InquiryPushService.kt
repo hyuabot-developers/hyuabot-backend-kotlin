@@ -31,11 +31,15 @@ class InquiryPushService(
         tokenRepository.upsert(installationId, platform, provider, token, now())
     }
 
+    /** Deletes the registration only when it belongs to [installationId]; otherwise does nothing. */
     @Transactional
     fun unregisterToken(
+        installationId: UUID,
         provider: String,
         token: String,
     ) {
+        val registration = tokenRepository.findByProviderAndToken(provider, token) ?: return
+        if (registration.installationId != installationId) return
         tokenRepository.deleteByProviderAndToken(provider, token)
     }
 

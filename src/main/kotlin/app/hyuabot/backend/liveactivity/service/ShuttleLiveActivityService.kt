@@ -8,6 +8,7 @@ import org.springframework.scheduling.TaskScheduler
 import org.springframework.stereotype.Service
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ScheduledFuture
 
 @Service
@@ -16,9 +17,15 @@ class ShuttleLiveActivityService(
     private val taskScheduler: TaskScheduler,
     private val apnsLiveActivityService: ApnsLiveActivityService,
 ) {
-    private val scheduledTasks = mutableMapOf<String, MutableList<ScheduledFuture<*>>>()
+    private val scheduledTasks = ConcurrentHashMap<String, MutableList<ScheduledFuture<*>>>()
 
     fun register(request: ShuttleLiveActivityRegisterRequest): ShuttleLiveActivityRegisterResponse {
+        // Every registration keeps up to 96 scheduled sends in memory; cap the total so an
+        // unauthenticated client cannot exhaust it.
+        scheduledTasks.entries.removeIf { (_, futures) -> futures.all { it.isDone } }
+        if (!scheduledTasks.containsKey(request.key) && scheduledTasks.size >= MAX_ACTIVE_REGISTRATIONS) {
+            throw LiveActivityCapacityExceededException()
+        }
         unregister(request.key)
         val expiresAt = request.expiresAt
         val ttl = Duration.between(Instant.now(), expiresAt.plus(Duration.ofMinutes(10))).coerceAtLeast(Duration.ofMinutes(1))
@@ -72,4 +79,10 @@ class ShuttleLiveActivityService(
     }
 
     private fun redisKey(key: String) = "live-activity:shuttle:$key"
+
+    companion object {
+        const val MAX_ACTIVE_REGISTRATIONS = 1000
+    }
 }
+
+class LiveActivityCapacityExceededException : RuntimeException("Too many active Live Activity registrations")

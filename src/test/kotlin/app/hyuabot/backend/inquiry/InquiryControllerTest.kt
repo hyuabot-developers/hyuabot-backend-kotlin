@@ -14,6 +14,8 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -373,8 +375,12 @@ class InquiryControllerTest {
                     .content("{\"provider\":\"FCM\",\"token\":\"token\",\"platform\":\"ANDROID\"}"),
             ).andExpect(status().isNoContent)
         mockMvc
-            .perform(delete("/api/v1/inquiry/push-token").queryParam("provider", "FCM").queryParam("token", "token"))
-            .andExpect(status().isNoContent)
+            .perform(
+                delete("/api/v1/inquiry/push-token")
+                    .header("X-Installation-Id", installationHeader())
+                    .queryParam("provider", "FCM")
+                    .queryParam("token", "token"),
+            ).andExpect(status().isNoContent)
     }
 
     @Test
@@ -389,10 +395,23 @@ class InquiryControllerTest {
                     .content("{\"provider\":\"FCM\",\"token\":\"token\",\"platform\":\"ANDROID\"}"),
             ).andExpect(status().isInternalServerError)
             .andExpect(jsonPath("$.message").value("INTERNAL_SERVER_ERROR"))
-        doThrow(RuntimeException("error")).whenever(pushService).unregisterToken(any(), any())
+        doThrow(RuntimeException("error")).whenever(pushService).unregisterToken(any(), any(), any())
+        mockMvc
+            .perform(
+                delete("/api/v1/inquiry/push-token")
+                    .header("X-Installation-Id", installationHeader())
+                    .queryParam("provider", "FCM")
+                    .queryParam("token", "token"),
+            ).andExpect(status().isInternalServerError)
+            .andExpect(jsonPath("$.message").value("INTERNAL_SERVER_ERROR"))
+    }
+
+    @Test
+    @DisplayName("푸시 토큰 해제 - 설치 ID 헤더 필수")
+    fun testPushTokenUnregisterRequiresInstallationId() {
         mockMvc
             .perform(delete("/api/v1/inquiry/push-token").queryParam("provider", "FCM").queryParam("token", "token"))
-            .andExpect(status().isInternalServerError)
-            .andExpect(jsonPath("$.message").value("INTERNAL_SERVER_ERROR"))
+            .andExpect(status().isBadRequest)
+        verify(pushService, never()).unregisterToken(any(), any(), any())
     }
 }

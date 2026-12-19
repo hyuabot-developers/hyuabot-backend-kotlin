@@ -42,11 +42,39 @@ class InquiryPushServiceTest {
     }
 
     @Test
-    @DisplayName("unregisterToken delegates to repository")
+    @DisplayName("unregisterToken deletes a registration owned by the installation")
     fun unregister() {
-        service.unregisterToken("APNS", "tok")
+        whenever(tokenRepository.findByProviderAndToken("APNS", "tok")).thenReturn(registration(installationId))
+        service.unregisterToken(installationId, "APNS", "tok")
         verify(tokenRepository).deleteByProviderAndToken("APNS", "tok")
     }
+
+    @Test
+    @DisplayName("unregisterToken ignores a registration owned by another installation")
+    fun unregisterOtherInstallation() {
+        val other = UUID.fromString("33333333-3333-3333-3333-333333333333")
+        whenever(tokenRepository.findByProviderAndToken("APNS", "tok")).thenReturn(registration(other))
+        service.unregisterToken(installationId, "APNS", "tok")
+        verify(tokenRepository, never()).deleteByProviderAndToken(any(), any())
+    }
+
+    @Test
+    @DisplayName("unregisterToken does nothing when the token is not registered")
+    fun unregisterMissing() {
+        whenever(tokenRepository.findByProviderAndToken("APNS", "tok")).thenReturn(null)
+        service.unregisterToken(installationId, "APNS", "tok")
+        verify(tokenRepository, never()).deleteByProviderAndToken(any(), any())
+    }
+
+    private fun registration(owner: UUID) =
+        DevicePushToken(
+            installationId = owner,
+            platform = "IOS",
+            provider = "APNS",
+            token = "tok",
+            createdAt = ZonedDateTime.now(),
+            updatedAt = ZonedDateTime.now(),
+        )
 
     @Test
     @DisplayName("notifyAdminMessage does nothing when no tokens")
