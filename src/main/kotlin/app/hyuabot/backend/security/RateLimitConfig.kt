@@ -15,13 +15,12 @@ class RateLimitConfig {
     @ConditionalOnProperty(name = ["rate-limit.per-ip.enabled"], havingValue = "true", matchIfMissing = true)
     fun clientRateLimitFilter(
         clientIpResolver: ClientIpResolver,
-        counter: FixedWindowCounter,
         meterRegistry: MeterRegistry,
-        @Value("\${rate-limit.per-ip.requests-per-minute:600}") requestsPerMinute: Long,
+        @Value("\${rate-limit.per-ip.requests-per-minute:300}") requestsPerMinute: Long,
         @Value("\${rate-limit.per-ip.enforce:false}") enforce: Boolean,
     ): FilterRegistrationBean<ClientRateLimitFilter> =
         FilterRegistrationBean(
-            ClientRateLimitFilter(clientIpResolver, counter, meterRegistry, requestsPerMinute, enforce),
+            ClientRateLimitFilter(clientIpResolver, meterRegistry, requestsPerMinute, enforce),
         ).apply {
             order = Ordered.HIGHEST_PRECEDENCE + 10
             addUrlPatterns("/*")
