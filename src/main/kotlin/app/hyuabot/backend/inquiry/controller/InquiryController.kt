@@ -210,14 +210,18 @@ class InquiryController {
         }
 
     @DeleteMapping("/push-token")
-    @Operation(summary = "푸시 토큰 해제", description = "제공자와 토큰이 일치하는 등록을 삭제합니다.")
+    @Operation(
+        summary = "푸시 토큰 해제",
+        description = "설치 ID가 소유한 등록만 삭제합니다. 등록이 없거나 다른 설치 ID의 것이어도 같은 응답을 반환합니다.",
+    )
     @ApiResponse(responseCode = "204", description = "푸시 토큰 해제 성공")
     fun unregisterPushToken(
+        @RequestHeader("X-Installation-Id") installationId: UUID,
         @RequestParam("provider") provider: String,
         @RequestParam("token") token: String,
     ): ResponseEntity<*> =
         try {
-            pushService.unregisterToken(provider, token)
+            pushService.unregisterToken(installationId, provider, token)
             ResponseBuilder.response(HttpStatus.NO_CONTENT, null)
         } catch (e: Exception) {
             logger.error("Failed to unregister push token", e)
