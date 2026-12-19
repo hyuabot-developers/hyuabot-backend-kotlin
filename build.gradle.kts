@@ -74,7 +74,11 @@ dependencies {
     // Calendar
     implementation("com.github.usingsky:KoreanLunarCalendar:0.3.1")
     // Firebase Admin SDK (FCM push)
-    implementation("com.google.firebase:firebase-admin:9.4.3")
+    implementation("com.google.firebase:firebase-admin:9.12.0") {
+        // Pulled in for Cloud Storage's XML API, which this service does not use. On the classpath it
+        // would register an XML message converter that can answer `Accept: */*` with XML instead of JSON.
+        exclude(group = "com.fasterxml.jackson.dataformat", module = "jackson-dataformat-xml")
+    }
 }
 
 dependencyManagement {
