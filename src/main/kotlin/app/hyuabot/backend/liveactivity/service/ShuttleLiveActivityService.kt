@@ -19,11 +19,13 @@ class ShuttleLiveActivityService(
 ) {
     private val scheduledTasks = ConcurrentHashMap<String, MutableList<ScheduledFuture<*>>>()
 
+    internal var maxActiveRegistrations = MAX_ACTIVE_REGISTRATIONS
+
     fun register(request: ShuttleLiveActivityRegisterRequest): ShuttleLiveActivityRegisterResponse {
         // Every registration keeps up to 96 scheduled sends in memory; cap the total so an
         // unauthenticated client cannot exhaust it.
         scheduledTasks.entries.removeIf { (_, futures) -> futures.all { it.isDone } }
-        if (!scheduledTasks.containsKey(request.key) && scheduledTasks.size >= MAX_ACTIVE_REGISTRATIONS) {
+        if (!scheduledTasks.containsKey(request.key) && scheduledTasks.size >= maxActiveRegistrations) {
             throw LiveActivityCapacityExceededException()
         }
         unregister(request.key)

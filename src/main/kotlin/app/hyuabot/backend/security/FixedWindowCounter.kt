@@ -28,7 +28,7 @@ class FixedWindowCounter(
     fun increment(
         key: String,
         window: Duration,
-    ): Long = redisTemplate.execute(incrementScript, listOf(key), window.seconds.toString()) ?: 0L
+    ): Long = redisTemplate.execute(incrementScript, listOf(key), window.seconds.toString())!!
 
     fun count(key: String): Long = redisTemplate.opsForValue().get(key)?.toLongOrNull() ?: 0L
 
@@ -36,12 +36,11 @@ class FixedWindowCounter(
     fun remaining(
         key: String,
         fallback: Duration,
-    ): Duration =
-        redisTemplate
-            .getExpire(key)
-            ?.takeIf { it > 0 }
-            ?.let(Duration::ofSeconds)
-            ?: fallback
+    ): Duration {
+        // The key can expire between the limit check and this call (-2), so fall back.
+        val seconds = redisTemplate.getExpire(key)
+        return if (seconds > 0) Duration.ofSeconds(seconds) else fallback
+    }
 
     fun reset(key: String) {
         redisTemplate.delete(key)

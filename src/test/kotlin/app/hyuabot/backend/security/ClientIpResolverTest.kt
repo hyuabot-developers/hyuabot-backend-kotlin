@@ -50,4 +50,23 @@ class ClientIpResolverTest {
         assertNull(resolver.resolve(request("10.42.0.1", realIp = "example.com")))
         assertNull(resolver.resolve(request("10.42.0.1", realIp = "203.0.113.7, 198.51.100.1")))
     }
+
+    @Test
+    @DisplayName("Classifies special-purpose ranges as non-public")
+    fun classifiesSpecialRanges() {
+        listOf("0.0.0.0", "169.254.1.1", "224.0.0.1", "100.100.1.1", "::1", "fe80::1").forEach {
+            assertNull(resolver.resolve(request("10.42.0.1", realIp = it)), it)
+        }
+        listOf("100.1.2.3", "2001:db8::5").forEach {
+            assertEquals(it.replace("::5", ":0:0:0:0:0:5"), resolver.resolve(request("10.42.0.1", realIp = it)), it)
+        }
+    }
+
+    @Test
+    @DisplayName("Rejects blank or oversized values")
+    fun rejectsBlankOrOversized() {
+        assertNull(resolver.resolve(request("")))
+        assertNull(resolver.resolve(request("10.42.0.1", realIp = "   ")))
+        assertNull(resolver.resolve(request("10.42.0.1", realIp = "1".repeat(65))))
+    }
 }

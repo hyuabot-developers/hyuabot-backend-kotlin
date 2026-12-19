@@ -39,7 +39,7 @@ class ShuttleLiveActivityController(
             return ResponseBuilder.response(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS")
         }
         ShuttleLiveActivityRequestValidator.rejectionReason(request)?.let { reason ->
-            logger.warn("Rejected Live Activity registration from client {}: invalid {}", clientIp ?: "unknown", reason)
+            logger.warn("Rejected Live Activity registration from client {}: invalid {}", clientIp, reason)
             return ResponseBuilder.response(HttpStatus.BAD_REQUEST, "INVALID_LIVE_ACTIVITY_REQUEST")
         }
         return try {

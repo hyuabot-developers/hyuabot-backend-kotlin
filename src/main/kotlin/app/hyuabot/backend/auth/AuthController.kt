@@ -146,7 +146,7 @@ class AuthController {
         val clientIp = clientIpResolver.resolve(request)
         val decision = loginAttemptLimiter.check(clientIp, payload.username)
         if (!decision.allowed) {
-            logger.warn("Login throttled for client {}", clientIp ?: "unknown")
+            logger.warn("Login throttled for client {}", clientIp)
             return ResponseEntity
                 .status(HttpStatus.TOO_MANY_REQUESTS)
                 .header(HttpHeaders.RETRY_AFTER, decision.retryAfter.seconds.toString())
@@ -167,7 +167,7 @@ class AuthController {
             }
         } catch (_: BadCredentialsException) {
             loginAttemptLimiter.recordFailure(clientIp, payload.username)
-            logger.warn("Failed login from client {}", clientIp ?: "unknown")
+            logger.warn("Failed login from client {}", clientIp)
             return ResponseBuilder.response(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED")
         } catch (e: Exception) {
             logger.error("Login failed: ${e.message}", e)

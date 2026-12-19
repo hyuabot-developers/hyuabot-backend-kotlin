@@ -72,7 +72,7 @@ class LoginAttemptLimiter(
 
     companion object {
         private const val PREFIX = "login-fail"
-        val WINDOW: Duration = Duration.ofMinutes(15)
+        private val WINDOW: Duration = Duration.ofMinutes(15)
         const val IP_ACCOUNT_LIMIT = 5L
         const val IP_LIMIT = 30L
         const val ACCOUNT_LIMIT = 100L

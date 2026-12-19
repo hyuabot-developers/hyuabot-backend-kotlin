@@ -3,7 +3,6 @@ package app.hyuabot.backend.security
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.stereotype.Component
 import java.net.Inet4Address
-import java.net.Inet6Address
 import java.net.InetAddress
 
 /**
@@ -30,8 +29,8 @@ class ClientIpResolver {
         return candidate.takeUnless(::isNonPublic)?.hostAddress
     }
 
-    private fun parseLiteral(value: String?): InetAddress? {
-        if (value.isNullOrBlank() || value.length > MAX_LITERAL_LENGTH) return null
+    private fun parseLiteral(value: String): InetAddress? {
+        if (value.isBlank() || value.length > MAX_LITERAL_LENGTH) return null
         // Only IP literals are accepted; this never triggers a DNS lookup.
         return runCatching { InetAddress.ofLiteral(value) }.getOrNull()
     }
@@ -47,12 +46,12 @@ class ClientIpResolver {
             return true
         }
         val bytes = address.address
-        return when (address) {
+        return if (address is Inet4Address) {
             // 100.64.0.0/10 carrier-grade NAT
-            is Inet4Address -> bytes[0].toInt() and 0xFF == 100 && bytes[1].toInt() and 0xC0 == 64
+            bytes[0].toInt() and 0xFF == 100 && bytes[1].toInt() and 0xC0 == 64
+        } else {
             // fc00::/7 unique local
-            is Inet6Address -> bytes[0].toInt() and 0xFE == 0xFC
-            else -> true
+            bytes[0].toInt() and 0xFE == 0xFC
         }
     }
 

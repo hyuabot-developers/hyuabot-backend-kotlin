@@ -3,9 +3,11 @@ package app.hyuabot.backend.liveactivity
 import app.hyuabot.backend.liveactivity.domain.ShuttleLiveActivityCheckpointRequest
 import app.hyuabot.backend.liveactivity.domain.ShuttleLiveActivityRegisterRequest
 import app.hyuabot.backend.liveactivity.service.ApnsLiveActivityService
+import app.hyuabot.backend.liveactivity.service.LiveActivityCapacityExceededException
 import app.hyuabot.backend.liveactivity.service.ShuttleLiveActivityService
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
@@ -92,6 +94,49 @@ class ShuttleLiveActivityServiceTest {
 
         verify(redisTemplate).delete("live-activity:shuttle:key")
         verify(apns).sendEnd(eq("token"), eq("development"), any())
+    }
+
+    @Test
+    @DisplayName("Register rejects new keys once the active registration cap is reached")
+    fun capacityCap() {
+        val scheduler = mock<TaskScheduler>()
+        val pending = mock<ScheduledFuture<*>>()
+        whenever(scheduler.schedule(any<Runnable>(), any<Instant>())).thenReturn(pending)
+        val service = capacityService(scheduler)
+
+        service.register(registerRequest().copy(key = "a"))
+        assertThrows<LiveActivityCapacityExceededException> { service.register(registerRequest().copy(key = "b")) }
+        // Re-registering an existing key is still allowed at capacity.
+        service.register(registerRequest().copy(key = "a"))
+    }
+
+    @Test
+    @DisplayName("Register frees slots held by registrations whose pushes have all run")
+    fun capacityFreedByFinishedRegistrations() {
+        val scheduler = mock<TaskScheduler>()
+        val finished = mock<ScheduledFuture<*>> { on { isDone } doReturn true }
+        whenever(scheduler.schedule(any<Runnable>(), any<Instant>())).thenReturn(finished)
+        val service = capacityService(scheduler)
+
+        service.register(registerRequest().copy(key = "a"))
+        service.register(registerRequest().copy(key = "b"))
+    }
+
+    @Test
+    @DisplayName("Register frees slots held by registrations with nothing left to push")
+    fun capacityFreedByEmptyRegistrations() {
+        val service = capacityService(mock())
+        val past = Instant.now().minusSeconds(600)
+        val expired = registerRequest().copy(key = "a", expiresAt = past, checkpoints = emptyList())
+
+        service.register(expired)
+        service.register(registerRequest().copy(key = "b"))
+    }
+
+    private fun capacityService(scheduler: TaskScheduler): ShuttleLiveActivityService {
+        val redisTemplate = mock<RedisTemplate<String, String>>()
+        whenever(redisTemplate.opsForValue()).thenReturn(mock())
+        return ShuttleLiveActivityService(redisTemplate, scheduler, mock()).apply { maxActiveRegistrations = 1 }
     }
 
     private fun registerRequest() =
