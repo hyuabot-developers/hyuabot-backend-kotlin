@@ -37,6 +37,7 @@ class ShuttleLiveActivityServiceTest {
         val apns = mock<ApnsLiveActivityService>()
         val future = mock<ScheduledFuture<*>>()
         whenever(redisTemplate.opsForValue()).thenReturn(valueOperations)
+        whenever(valueOperations.get("live-activity:shuttle:key")).thenReturn("token")
         whenever(scheduler.schedule(any<Runnable>(), any<Instant>())).thenReturn(future)
         val service = ShuttleLiveActivityService(redisTemplate, scheduler, apns)
         val request = registerRequest()
@@ -54,6 +55,29 @@ class ShuttleLiveActivityServiceTest {
             any<Duration>(),
         )
         verify(apns, org.mockito.kotlin.times(2)).sendUpdate(eq("token"), eq("development"), any(), eq(request.expiresAt))
+    }
+
+    @Test
+    @DisplayName("Scheduled sends stop once another replica unregisters or replaces the registration")
+    fun scheduledSendSkipsWhenNoLongerOwner() {
+        listOf(null, "other-token").forEach { currentOwner ->
+            val valueOperations = mock<ValueOperations<String, String>>()
+            val redisTemplate = mock<RedisTemplate<String, String>>()
+            val scheduler = mock<TaskScheduler>()
+            val apns = mock<ApnsLiveActivityService>()
+            whenever(redisTemplate.opsForValue()).thenReturn(valueOperations)
+            whenever(valueOperations.get("live-activity:shuttle:key")).thenReturn(currentOwner)
+            whenever(scheduler.schedule(any<Runnable>(), any<Instant>())).thenReturn(mock<ScheduledFuture<*>>())
+            val request = registerRequest()
+
+            ShuttleLiveActivityService(redisTemplate, scheduler, apns).register(request)
+            val scheduledRunnable = argumentCaptor<Runnable>()
+            verify(scheduler, atLeastOnce()).schedule(scheduledRunnable.capture(), any<Instant>())
+            scheduledRunnable.allValues.forEach(Runnable::run)
+
+            // Only the initial update is sent; every scheduled one is skipped.
+            verify(apns, org.mockito.kotlin.times(1)).sendUpdate(eq("token"), eq("development"), any(), eq(request.expiresAt))
+        }
     }
 
     @Test
