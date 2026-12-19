@@ -55,6 +55,8 @@ class SecurityConfig(
                         "/api/v1/live-activity/**",
                         "/api/v1/analytics/watch/events",
                         "/api/v1/presence/shuttle",
+                        "/api/v1/app/session",
+                        "/api/v1/app/config",
                         "/swagger-ui/**",
                         "/v3/api-docs/**",
                         "/graphql/**",
