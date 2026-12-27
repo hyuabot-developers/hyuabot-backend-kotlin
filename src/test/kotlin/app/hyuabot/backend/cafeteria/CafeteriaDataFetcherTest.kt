@@ -75,7 +75,13 @@ class CafeteriaDataFetcherTest {
             ),
         ).thenReturn(
             listOf(
-                MenuView(seq = 1, type = "test", food = "test menu", price = "test price"),
+                MenuView(
+                    seq = 1,
+                    type = "test",
+                    food = "test menu",
+                    price = "test price",
+                    imageUrl = "https://life.hanyang.ac.kr/uploads/facilities/menu_1.jpg",
+                ),
                 MenuView(seq = 2, type = "test", food = "test menu", price = "test price"),
             ),
         )
@@ -109,6 +115,7 @@ class CafeteriaDataFetcherTest {
                             type
                             food
                             price
+                            imageUrl
                         }
                     }
                 }
@@ -128,5 +135,8 @@ class CafeteriaDataFetcherTest {
         assertEquals("test", firstMenu["type"])
         assertEquals("test menu", firstMenu["food"])
         assertEquals("test price", firstMenu["price"])
+        assertEquals("https://life.hanyang.ac.kr/uploads/facilities/menu_1.jpg", firstMenu["imageUrl"])
+        val secondMenu = firstCafeteriaMenu.elementAt(1) as Map<*, *>
+        assertEquals(null, secondMenu["imageUrl"])
     }
 }

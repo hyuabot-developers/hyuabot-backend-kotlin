@@ -503,6 +503,7 @@ class CafeteriaController {
                                 type = it.type,
                                 food = it.food,
                                 price = it.price,
+                                imageUrl = it.imageUrl,
                             )
                         },
                 ),
@@ -593,6 +594,7 @@ class CafeteriaController {
                         type = it.type,
                         food = it.food,
                         price = it.price,
+                        imageUrl = it.imageUrl,
                     )
                 },
             )
@@ -667,6 +669,7 @@ class CafeteriaController {
                     type = menu.type,
                     food = menu.food,
                     price = menu.price,
+                    imageUrl = menu.imageUrl,
                 ),
             )
         } catch (_: CafeteriaNotFoundException) {
@@ -788,6 +791,7 @@ class CafeteriaController {
                         type = it.type,
                         food = it.food,
                         price = it.price,
+                        imageUrl = it.imageUrl,
                     )
                 },
             )

@@ -61,11 +61,11 @@ class CacheConfig {
                 )
         // Register every cache name at startup so Micrometer's RedisCacheMeterBinderProvider binds
         // each one (it only wires caches present when metrics are registered; lazily-created caches
-        // would otherwise emit no cache_gets/puts metrics). Daily-static cafeteria menus can live
-        // longer than the default.
+        // would otherwise emit no cache_gets/puts metrics). Cafeteria menus keep the short default:
+        // the updater writes dish photo URLs around mealtimes without evicting this cache.
         val perCache =
             mapOf(
-                "cafeteriaMenu" to defaults.entryTtl(Duration.ofHours(1)),
+                "cafeteriaMenu" to defaults,
                 "subwayStation" to defaults,
                 "subwayStationTranslation" to defaults,
                 "subwayTimetable" to defaults,

@@ -37,7 +37,7 @@ class MenuService(
             }
         }
 
-    // Daily-static menus shared across all users -> cache the GraphQL DTO (plain, serializes cleanly).
+    // Daily menus shared across all users -> cache the GraphQL DTO (plain, serializes cleanly).
     @Cacheable(cacheNames = ["cafeteriaMenu"], key = "#cafeteriaID + ':' + #date")
     fun getMenuViewByDate(
         cafeteriaID: Int,
@@ -49,6 +49,7 @@ class MenuService(
                 type = it.type,
                 food = it.food,
                 price = it.price,
+                imageUrl = it.imageUrl,
             )
         }
 

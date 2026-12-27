@@ -342,7 +342,16 @@ class MenuServiceTest {
         val date = LocalDate.of(2025, 8, 10)
         whenever(menuRepository.findByRestaurantIDAndDate(1, date)).thenReturn(
             listOf(
-                Menu(seq = 1, restaurantID = 1, date = date, type = "중식", food = "비빔밥", price = "5000", cafeteria = null),
+                Menu(
+                    seq = 1,
+                    restaurantID = 1,
+                    date = date,
+                    type = "중식",
+                    food = "비빔밥",
+                    price = "5000",
+                    imageUrl = "https://life.hanyang.ac.kr/uploads/facilities/menu_1.jpg",
+                    cafeteria = null,
+                ),
                 Menu(seq = 2, restaurantID = 1, date = date, type = "석식", food = "제육볶음", price = "5500", cafeteria = null),
             ),
         )
@@ -352,5 +361,7 @@ class MenuServiceTest {
         Assertions.assertEquals("중식", result[0].type)
         Assertions.assertEquals("비빔밥", result[0].food)
         Assertions.assertEquals("5000", result[0].price)
+        Assertions.assertEquals("https://life.hanyang.ac.kr/uploads/facilities/menu_1.jpg", result[0].imageUrl)
+        Assertions.assertNull(result[1].imageUrl)
     }
 }

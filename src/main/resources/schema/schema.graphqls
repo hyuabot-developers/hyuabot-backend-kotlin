@@ -308,6 +308,7 @@ type Menu {
     type: String!
     food: String!
     price: String!
+    imageUrl: String
 }
 
 # 노선 버스 정보를 반환하는 쿼리입니다.

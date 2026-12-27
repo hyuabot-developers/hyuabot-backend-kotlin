@@ -16,4 +16,6 @@ data class MenuResponse(
     val food: String,
     @get:Schema(description = "가격", example = "3000")
     val price: String,
+    @get:Schema(description = "메뉴 사진 URL (사진이 없으면 null)", example = "https://life.hanyang.ac.kr/uploads/facilities/menu.jpg")
+    val imageUrl: String?,
 )
