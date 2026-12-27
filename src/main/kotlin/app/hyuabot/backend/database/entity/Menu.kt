@@ -36,6 +36,8 @@ class Menu(
     var food: String,
     @Column(name = "menu_price", length = 30, nullable = false)
     var price: String,
+    @Column(name = "image_url", length = 500)
+    var imageUrl: String? = null,
     @JoinColumn(name = "restaurant_id", referencedColumnName = "restaurant_id", insertable = false, updatable = false)
     @ManyToOne
     val cafeteria: Cafeteria?,

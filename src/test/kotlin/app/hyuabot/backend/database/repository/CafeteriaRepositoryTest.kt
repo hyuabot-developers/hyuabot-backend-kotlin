@@ -65,6 +65,7 @@ class CafeteriaRepositoryTest {
                     type = "중식",
                     food = "Menu A",
                     price = "5000",
+                    imageUrl = "https://life.hanyang.ac.kr/uploads/facilities/menu_1.jpg",
                     cafeteria = cafeteriaList[0],
                 ),
                 Menu(
@@ -141,6 +142,7 @@ class CafeteriaRepositoryTest {
             assert(it.seq != null)
             assert(it.food == "Menu A")
             assert(it.price == "5000")
+            assert(it.imageUrl == "https://life.hanyang.ac.kr/uploads/facilities/menu_1.jpg")
             assert(it.restaurantID == 1)
             assert(it.date == LocalDate.now())
             assert(it.type == "중식")

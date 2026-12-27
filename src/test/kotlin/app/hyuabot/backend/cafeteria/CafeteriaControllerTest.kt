@@ -459,6 +459,7 @@ class CafeteriaControllerTest {
                     type = "lunch",
                     food = "Spaghetti",
                     price = "$10",
+                    imageUrl = "https://life.hanyang.ac.kr/uploads/facilities/menu_1.jpg",
                     cafeteria = null,
                 ),
                 Menu(
@@ -498,12 +499,14 @@ class CafeteriaControllerTest {
             .andExpect(jsonPath("$.result[0].type").value("lunch"))
             .andExpect(jsonPath("$.result[0].food").value("Spaghetti"))
             .andExpect(jsonPath("$.result[0].price").value("$10"))
+            .andExpect(jsonPath("$.result[0].imageUrl").value("https://life.hanyang.ac.kr/uploads/facilities/menu_1.jpg"))
             .andExpect(jsonPath("$.result[1].seq").value(2))
             .andExpect(jsonPath("$.result[1].cafeteriaID").value(1))
             .andExpect(jsonPath("$.result[1].date").value(LocalDate.now().toString()))
             .andExpect(jsonPath("$.result[1].type").value("dinner"))
             .andExpect(jsonPath("$.result[1].food").value("Pizza"))
             .andExpect(jsonPath("$.result[1].price").value("$12"))
+            .andExpect(jsonPath("$.result[1].imageUrl").isEmpty)
             .andExpect(jsonPath("$.result[2].seq").value(3))
             .andExpect(jsonPath("$.result[2].cafeteriaID").value(1))
             .andExpect(jsonPath("$.result[2].date").value(LocalDate.now().toString()))
