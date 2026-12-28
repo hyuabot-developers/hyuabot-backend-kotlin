@@ -21,7 +21,13 @@ class ShuttleDemandWindowService(
     private val publicHolidayService: PublicHolidayService,
     private val shuttlePeriodService: ShuttlePeriodService,
 ) {
-    private val cache = AtomicReference<Pair<LocalDate, Map<String, List<LocalTime>>>?>(null)
+    private data class CachedSchedule(
+        val date: LocalDate,
+        val expiresAt: Instant,
+        val schedule: Map<String, List<LocalTime>>,
+    )
+
+    private val cache = AtomicReference<CachedSchedule?>(null)
 
     data class DemandWindow(
         val startEpoch: Long,
@@ -36,7 +42,7 @@ class ShuttleDemandWindowService(
         val today = zoned.toLocalDate()
         val nowTime = zoned.toLocalTime()
 
-        val times = scheduleFor(today)[stopName] ?: return null
+        val times = scheduleFor(today, now)[stopName] ?: return null
         val next = times.firstOrNull { it > nowTime } ?: return null
         val previous = times.lastOrNull { it <= nowTime }
         val startTime = previous ?: LocalTime.MIDNIGHT
@@ -49,13 +55,16 @@ class ShuttleDemandWindowService(
         )
     }
 
-    private fun scheduleFor(date: LocalDate): Map<String, List<LocalTime>> {
+    private fun scheduleFor(
+        date: LocalDate,
+        now: Instant,
+    ): Map<String, List<LocalTime>> {
         val cached = cache.get()
-        if (cached != null && cached.first == date) {
-            return cached.second
+        if (cached != null && cached.date == date && now.isBefore(cached.expiresAt)) {
+            return cached.schedule
         }
         val computed = computeSchedule(date)
-        cache.set(date to computed)
+        cache.set(CachedSchedule(date, now.plusSeconds(CACHE_TTL_SECONDS), computed))
         return computed
     }
 
@@ -80,6 +89,7 @@ class ShuttleDemandWindowService(
                         destinations = null,
                         after = null,
                         limit = ShuttleLimitInput(order = null, destination = null),
+                        serviceDate = date,
                     )
                 }.toSet()
         val results = shuttleTimetableService.getShuttleTimetableBatch(keys)
@@ -99,5 +109,8 @@ class ShuttleDemandWindowService(
                 "shuttlecock_i",
             )
         private const val KEY_TTL_BUFFER_SECONDS = 120L
+
+        // Temporary trips can be added during the day, and an edit only reaches one of the replicas.
+        private const val CACHE_TTL_SECONDS = 300L
     }
 }

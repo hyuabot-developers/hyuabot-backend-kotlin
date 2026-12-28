@@ -7,6 +7,7 @@ import app.hyuabot.backend.database.entity.ShuttlePeriodType
 import app.hyuabot.backend.database.entity.ShuttleRoute
 import app.hyuabot.backend.database.entity.ShuttleRouteStop
 import app.hyuabot.backend.database.entity.ShuttleStop
+import app.hyuabot.backend.database.entity.ShuttleTemporaryTimetable
 import app.hyuabot.backend.database.entity.ShuttleTimetable
 import app.hyuabot.backend.database.entity.ShuttleTimetableView
 import app.hyuabot.backend.shuttle.domain.ShuttleGeoPoint
@@ -25,6 +26,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @ActiveProfiles("test")
 @DataJpaTest
@@ -46,6 +48,10 @@ class ShuttleRepositoryTest {
     @Autowired lateinit var timetableRepository: ShuttleTimetableRepository
 
     @Autowired lateinit var timetableViewRepository: ShuttleTimetableViewRepository
+
+    @Autowired lateinit var temporaryTimetableRepository: ShuttleTemporaryTimetableRepository
+
+    @Autowired lateinit var temporaryTimetableViewRepository: ShuttleTemporaryTimetableViewRepository
 
     @Autowired lateinit var initialStopRuleRepository: ShuttleInitialStopRuleRepository
 
@@ -213,6 +219,7 @@ class ShuttleRepositoryTest {
 
     @AfterEach
     fun tearDown() {
+        temporaryTimetableRepository.deleteAll()
         initialStopRuleRepository.deleteAll()
         timetableRepository.deleteAll()
         routeStopRepository.deleteAll()
@@ -624,5 +631,106 @@ class ShuttleRepositoryTest {
                     timetable.destinationGroup == "CAMPUS",
             )
         }
+    }
+
+    private fun saveTemporaryTrip(routeName: String = "CDD") =
+        temporaryTimetableRepository.saveAndFlush(
+            ShuttleTemporaryTimetable(
+                routeName = routeName,
+                startDate = LocalDate.of(2026, 12, 28),
+                endDate = LocalDate.of(2026, 12, 30),
+                shuttlecockTime = LocalTime.of(18, 0),
+            ),
+        )
+
+    @Test
+    @DisplayName("임시 차량은 시작일부터 종료일까지만 조회된다")
+    fun findTemporaryTripsByDate() {
+        val trip = saveTemporaryTrip()
+
+        assertTrue(trip.seq!! >= 1_000_000_000)
+        assertTrue(temporaryTimetableViewRepository.findOperatingOn(LocalDate.of(2026, 12, 27)).isEmpty())
+        assertTrue(temporaryTimetableViewRepository.findOperatingOn(LocalDate.of(2026, 12, 28)).isNotEmpty())
+        assertTrue(temporaryTimetableViewRepository.findOperatingOn(LocalDate.of(2026, 12, 30)).isNotEmpty())
+        assertTrue(temporaryTimetableViewRepository.findOperatingOn(LocalDate.of(2026, 12, 31)).isEmpty())
+    }
+
+    @Test
+    @DisplayName("없는 노선의 임시 차량은 표출되지 않는다")
+    fun hideTemporaryTripsOfMissingRoute() {
+        saveTemporaryTrip(routeName = "MISSING")
+
+        assertTrue(temporaryTimetableViewRepository.findOperatingOn(LocalDate.of(2026, 12, 28)).isEmpty())
+    }
+
+    @Test
+    @DisplayName("겹치는 기간의 임시 차량을 찾는다")
+    fun findOverlappingTemporaryTrips() {
+        saveTemporaryTrip()
+        val time = LocalTime.of(18, 0)
+
+        fun count(
+            start: Int,
+            end: Int,
+        ) = temporaryTimetableRepository
+            .findOverlapping("CDD", time, LocalDate.of(2026, 12, start), LocalDate.of(2026, 12, end))
+            .size
+
+        assertEquals(1, count(30, 31))
+        assertEquals(1, count(27, 28))
+        assertEquals(0, count(31, 31))
+        assertEquals(0, count(26, 27))
+    }
+
+    @Test
+    @DisplayName("모든 노선 분류에서 임시 차량의 방면과 정류장 시각이 정규 편과 같다")
+    fun temporaryTripsMatchRegularTimetableView() {
+        val stopNames = listOf("dormitory_o", "shuttlecock_o", "station", "terminal", "jungang_stn", "shuttlecock_i", "dormitory_i")
+        stopRepository.saveAllAndFlush(
+            stopNames.drop(2).map { ShuttleStop(it, 37.0, 126.0, mutableListOf(), mutableListOf(), mutableListOf()) },
+        )
+        listOf("DH", "DY", "DJ", "C").forEach { tag ->
+            val name = "PARITY_$tag"
+            routeRepository.saveAndFlush(
+                ShuttleRoute(name, "", "", tag, "dormitory_o", "dormitory_i", mutableListOf(), mutableListOf(), null, null),
+            )
+            routeStopRepository.saveAllAndFlush(
+                stopNames.mapIndexed { index, stop ->
+                    ShuttleRouteStop(
+                        routeName = name,
+                        stopName = stop,
+                        order = index,
+                        cumulativeTime = Duration.ofMinutes(index * 5L - 5),
+                        route = null,
+                        stop = null,
+                    )
+                },
+            )
+            timetableRepository.saveAndFlush(
+                ShuttleTimetable(
+                    periodType = "semester",
+                    weekday = true,
+                    routeName = name,
+                    departureTime = LocalTime.of(18, 0),
+                    route = null,
+                ),
+            )
+            saveTemporaryTrip(routeName = name)
+        }
+        entityManager.createNativeQuery("REFRESH MATERIALIZED VIEW shuttle_timetable_grouped_view").executeUpdate()
+
+        val regular =
+            timetableViewRepository
+                .findAll()
+                .filter { it.routeName.startsWith("PARITY_") }
+                .map { listOf(it.routeName, it.routeTag, it.stopName, it.departureTime, it.destinationGroup) }
+        val temporary =
+            temporaryTimetableViewRepository
+                .findOperatingOn(LocalDate.of(2026, 12, 28))
+                .map { listOf(it.routeName, it.routeTag, it.stopName, it.departureTime, it.destinationGroup) }
+
+        assertTrue(regular.isNotEmpty())
+        assertEquals(regular.toSet(), temporary.toSet())
+        assertEquals(regular.size, temporary.size)
     }
 }

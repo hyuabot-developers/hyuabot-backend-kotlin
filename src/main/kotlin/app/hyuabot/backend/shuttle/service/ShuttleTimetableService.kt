@@ -1,6 +1,7 @@
 package app.hyuabot.backend.shuttle.service
 
 import app.hyuabot.backend.database.entity.ShuttleTimetableView
+import app.hyuabot.backend.database.repository.ShuttleTemporaryTimetableViewRepository
 import app.hyuabot.backend.database.repository.ShuttleTimetableViewRepository
 import app.hyuabot.backend.shuttle.domain.ShuttleArrivalItem
 import app.hyuabot.backend.shuttle.domain.ShuttleTimetableKey
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Service
 @Service
 class ShuttleTimetableService(
     private val shuttleTimetableViewRepository: ShuttleTimetableViewRepository,
+    private val shuttleTemporaryTimetableViewRepository: ShuttleTemporaryTimetableViewRepository,
 ) {
     fun getShuttleTimetable(): List<ShuttleTimetableView> = shuttleTimetableViewRepository.findAll().sortedBy { it.seq }
 
@@ -134,9 +136,20 @@ class ShuttleTimetableService(
             }
         val allRowsGroupedBySeqAndGroup = allRows.groupBy { it.seq to it.destinationGroup }
         val viaRowsGroupedBySeq = viaRows.groupBy { it.seq }
+        val temporaryRowsByDate =
+            keys
+                .mapNotNull { it.serviceDate }
+                .distinct()
+                .associateWith { shuttleTemporaryTimetableViewRepository.findOperatingOn(it) }
         return keys.associateWith { key ->
+            val temporaryRows =
+                temporaryRowsByDate[key.serviceDate]
+                    .orEmpty()
+                    .map { it.toTimetableView(key.periods.first(), key.weekdays.first()) }
+            val temporaryRowsGroupedBySeqAndGroup = temporaryRows.groupBy { it.seq to it.destinationGroup }
+            val temporaryRowsGroupedBySeq = temporaryRows.groupBy { it.seq }
             val relevantKeys =
-                allRows
+                (allRows + temporaryRows)
                     .filter {
                         it.stopName == key.stop &&
                             (key.after == null || it.departureTime > key.after) &&
@@ -154,9 +167,14 @@ class ShuttleTimetableService(
             val entries =
                 relevantKeys
                     .map { seqKey ->
-                        val stops = allRowsGroupedBySeqAndGroup[seqKey].orEmpty().sortedBy { it.departureTime }
+                        val stops =
+                            (
+                                allRowsGroupedBySeqAndGroup[seqKey] ?: temporaryRowsGroupedBySeqAndGroup.getValue(
+                                    seqKey,
+                                )
+                            ).sortedBy { it.departureTime }
                         val viaStops =
-                            viaRowsGroupedBySeq[seqKey.first]
+                            (viaRowsGroupedBySeq[seqKey.first] ?: temporaryRowsGroupedBySeq[seqKey.first])
                                 .orEmpty()
                                 .distinctBy {
                                     it.stopName to it.departureTime
