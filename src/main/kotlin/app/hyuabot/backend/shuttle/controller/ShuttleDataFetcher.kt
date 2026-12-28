@@ -258,25 +258,30 @@ class ShuttleDataFetcher(
 
     private fun resolveFilter(input: ShuttleInput): ResolvedFilter {
         if (!input.periods.isNullOrEmpty() && !input.weekdays.isNullOrEmpty()) {
-            return ResolvedFilter(input.periods, input.weekdays, false, resolveTimetablePageDay(input.stops, input.periods, input.weekdays))
+            return ResolvedFilter(input.periods, input.weekdays, false, resolveTimetablePageDay(input, input.periods, input.weekdays))
         }
         return resolveDate(input.date ?: LocalDate.now(LocalDateTimeBuilder.serviceTimezone))
     }
 
-    // Released apps load their timetable page by period, without the date the user picked. The best the server can do is
-    // to add today's temporary trips. Only that page filters every stop by destination; the first and last departures
-    // of a stop use the same query without that filter and have to keep describing the regular timetable.
+    // The timetable page loads whole periods and sends the date the user picked as serviceDate.
     private fun resolveTimetablePageDay(
-        stops: List<ShuttleStopInput>?,
+        input: ShuttleInput,
         periods: List<String>,
         weekdays: List<Boolean>,
     ): ShuttleServiceDay? {
-        if (stops.isNullOrEmpty() || stops.any { it.destinations == null }) return null
-        val today = LocalDateTime.now(LocalDateTimeBuilder.serviceTimezone).minusHours(SERVICE_DAY_START_HOUR).toLocalDate()
-        val filter = resolveDate(today)
+        val date = input.serviceDate ?: fallbackServiceDate(input.stops) ?: return null
+        val filter = resolveDate(date)
         return filter.serviceDay?.takeIf {
             !filter.isHalt && it.period in periods && it.weekday in weekdays
         }
+    }
+
+    // App versions before serviceDate do not tell which date the user picked, so they get today's temporary trips.
+    // Only their timetable page filters every stop by destination; the first and last departures of a stop use the same
+    // query without that filter and have to keep describing the regular timetable.
+    private fun fallbackServiceDate(stops: List<ShuttleStopInput>?): LocalDate? {
+        if (stops.isNullOrEmpty() || stops.any { it.destinations == null }) return null
+        return LocalDateTime.now(LocalDateTimeBuilder.serviceTimezone).minusHours(SERVICE_DAY_START_HOUR).toLocalDate()
     }
 
     private fun resolveDate(date: LocalDate): ResolvedFilter {
@@ -317,6 +322,7 @@ class ShuttleDataFetcher(
                         time = it.time,
                     )
                 },
+            temporary = temporary,
         )
 
     companion object {

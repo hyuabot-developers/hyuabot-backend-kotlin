@@ -1207,6 +1207,7 @@ class ShuttleTimetableServiceTest {
         val result = shuttleTimetableService.getShuttleTimetableBatch(setOf(key)).getValue(key)
 
         assertEquals(listOf(1, 1_000_000_000, 2), result.order.map { it.seq })
+        assertEquals(listOf(false, true, false), result.order.map { it.temporary })
         assertEquals(listOf(1, 1_000_000_000, 2), result.destination.getValue("STATION").map { it.seq })
         assertEquals(listOf(1_000_000_000), result.destination.getValue("TERMINAL").map { it.seq })
         val temporary = result.order[1]
