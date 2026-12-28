@@ -901,4 +901,42 @@ class ShuttleDataFetcherTest {
 
         assertEquals(emptySet<LocalDate?>(), requestedServiceDates("""stops: [], periods: ["semester"], weekdays: [true]"""))
     }
+
+    @Test
+    @DisplayName("셔틀버스 시간표 화면 - 고른 날짜를 보내면 그 날짜의 임시 차량을 포함")
+    fun testTimetablePageUsesServiceDate() {
+        assertEquals(
+            setOf<LocalDate?>(LocalDate.of(2027, 1, 5)),
+            timetablePageServiceDates("""$timetablePageInput, periods: ["semester"], serviceDate: "2027-01-05""""),
+        )
+    }
+
+    @Test
+    @DisplayName("셔틀버스 시간표 화면 - 고른 날짜의 기간이 조회 조건과 다르면 임시 차량을 제외")
+    fun testTimetablePageIgnoresServiceDateOfOtherPeriod() {
+        assertEquals(
+            setOf<LocalDate?>(null),
+            timetablePageServiceDates("""$timetablePageInput, periods: ["vacation"], serviceDate: "2027-01-05""""),
+        )
+    }
+
+    @Test
+    @DisplayName("셔틀버스 시간표 조회 - 임시 차량 여부를 내려줌")
+    fun testTemporaryFlag() {
+        whenever(periodService.findShuttlePeriod(any())).thenReturn(createPeriod())
+        whenever(stopService.getAllStops()).thenReturn(listOf(createStop()))
+        whenever(timetableService.getShuttleTimetableBatch(any())).thenAnswer { invocation ->
+            invocation.getArgument<Set<ShuttleTimetableKey>>(0).associateWith {
+                createTimetableResult(listOf(createTimetableView(), createTimetableView().copy(seq = 1_000_000_000, temporary = true)))
+            }
+        }
+
+        val flags =
+            dgsQueryExecutor.executeAndExtractJsonPath<List<Boolean>>(
+                "{ shuttle(input: {}) { stops { timetable { order { temporary } } } } }",
+                "data.shuttle.stops[0].timetable.order[*].temporary",
+            )
+
+        assertEquals(listOf(false, true), flags)
+    }
 }

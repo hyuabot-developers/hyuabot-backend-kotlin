@@ -168,12 +168,9 @@ class ShuttleTimetableService(
             val entries =
                 relevantKeys
                     .map { seqKey ->
+                        val temporaryStops = temporaryRowsGroupedBySeqAndGroup[seqKey]
                         val stops =
-                            (
-                                allRowsGroupedBySeqAndGroup[seqKey] ?: temporaryRowsGroupedBySeqAndGroup.getValue(
-                                    seqKey,
-                                )
-                            ).sortedBy { it.departureTime }
+                            (temporaryStops ?: allRowsGroupedBySeqAndGroup.getValue(seqKey)).sortedBy { it.departureTime }
                         val viaStops =
                             (viaRowsGroupedBySeq[seqKey.first] ?: temporaryRowsGroupedBySeq[seqKey.first])
                                 .orEmpty()
@@ -196,6 +193,7 @@ class ShuttleTimetableService(
                                         time = stop.departureTime,
                                     )
                                 },
+                            temporary = temporaryStops != null,
                         )
                     }.sortedBy { it.time }
             val filteredEntries =

@@ -565,6 +565,11 @@ input ShuttleInput {
     weekdays: [Boolean!]
     date: Date
     after: LocalTime
+    """
+    Only used together with periods and weekdays: also include the temporary trips running on this date,
+    when its period and day type are among the requested ones.
+    """
+    serviceDate: Date
 }
 
 input ShuttleStopInput {
@@ -651,6 +656,8 @@ type ShuttleTimetableEntry {
     weekday: Boolean!
     time: LocalTime!
     stops: [ShuttleArrival!]!
+    "Whether this trip was added for certain dates and is not part of the regular timetable."
+    temporary: Boolean!
 }
 
 type ShuttleRoute {

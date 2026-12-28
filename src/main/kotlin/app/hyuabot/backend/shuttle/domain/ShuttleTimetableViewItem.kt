@@ -11,4 +11,5 @@ data class ShuttleTimetableViewItem(
     val time: LocalTime,
     val group: String,
     val stops: List<ShuttleArrivalItem>,
+    val temporary: Boolean = false,
 )
