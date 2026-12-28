@@ -40,6 +40,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -786,7 +787,7 @@ class ShuttleDataFetcherTest {
         val serviceDates = mutableSetOf<LocalDate?>()
         whenever(timetableService.getShuttleTimetableBatch(any())).thenAnswer { invocation ->
             val keys = invocation.getArgument<Set<ShuttleTimetableKey>>(0)
-            serviceDates += keys.map { it.serviceDate }
+            serviceDates += keys.map { it.serviceDay?.date }
             keys.associateWith { createTimetableResult(emptyList()) }
         }
         dgsQueryExecutor.executeAndExtractJsonPath<List<Map<String, Any>>>(
@@ -812,5 +813,92 @@ class ShuttleDataFetcherTest {
     @DisplayName("셔틀버스 시간표 조회 - 기간으로 조회하면 임시 차량을 제외")
     fun testShuttleTimetableExcludesTemporaryTripsForPeriod() {
         assertEquals(setOf<LocalDate?>(null), requestedServiceDates("periods: [\"semester\"], weekdays: [true, false]"))
+    }
+
+    private val timetablePageInput =
+        """stops: [{ name: "dormitory_o", limit: {}, destinations: ["STATION"] }], weekdays: [true, false]"""
+
+    private fun operatingDay(): LocalDate = LocalDateTime.now(LocalDateTimeBuilder.serviceTimezone).minusHours(4).toLocalDate()
+
+    private fun timetablePageServiceDates(input: String): Set<LocalDate?> {
+        whenever(stopService.getStopsByNames(listOf("dormitory_o"))).thenReturn(listOf(createStop(name = "dormitory_o")))
+        return requestedServiceDates(input)
+    }
+
+    @Test
+    @DisplayName("셔틀버스 시간표 화면 - 오늘의 임시 차량을 포함")
+    fun testTimetablePageIncludesTemporaryTripsOfToday() {
+        assertEquals(
+            setOf<LocalDate?>(operatingDay()),
+            timetablePageServiceDates("""$timetablePageInput, periods: ["semester"]"""),
+        )
+    }
+
+    @Test
+    @DisplayName("셔틀버스 시간표 화면 - 오늘과 다른 기간이면 임시 차량을 제외")
+    fun testTimetablePageExcludesTemporaryTripsOfOtherPeriod() {
+        assertEquals(
+            setOf<LocalDate?>(null),
+            timetablePageServiceDates("""$timetablePageInput, periods: ["vacation"]"""),
+        )
+    }
+
+    @Test
+    @DisplayName("셔틀버스 시간표 화면 - 오늘과 다른 요일 구분이면 임시 차량을 제외")
+    fun testTimetablePageExcludesTemporaryTripsOfOtherDayType() {
+        whenever(holidayService.findShuttleHoliday(any())).thenReturn(createHoliday(type = "weekends", date = today))
+        val stops = """stops: [{ name: "dormitory_o", limit: {}, destinations: ["STATION"] }], periods: ["semester"]"""
+
+        assertEquals(setOf<LocalDate?>(null), timetablePageServiceDates("$stops, weekdays: [true]"))
+        assertEquals(setOf<LocalDate?>(operatingDay()), timetablePageServiceDates("$stops, weekdays: [false]"))
+    }
+
+    @Test
+    @DisplayName("셔틀버스 시간표 화면 - 운휴일이면 임시 차량을 제외")
+    fun testTimetablePageExcludesTemporaryTripsOnHaltDay() {
+        whenever(holidayService.findShuttleHoliday(any())).thenReturn(createHoliday(type = "halt", date = today))
+
+        assertEquals(
+            setOf<LocalDate?>(null),
+            timetablePageServiceDates("""$timetablePageInput, periods: ["semester"]"""),
+        )
+    }
+
+    @Test
+    @DisplayName("셔틀버스 시간표 화면 - 오늘이 운행 기간이 아니면 임시 차량을 제외")
+    fun testTimetablePageExcludesTemporaryTripsOutsidePeriods() {
+        whenever(stopService.getStopsByNames(listOf("dormitory_o"))).thenReturn(listOf(createStop(name = "dormitory_o")))
+        whenever(periodService.findShuttlePeriod(any())).thenReturn(null)
+        val days = mutableSetOf<Any?>()
+        whenever(timetableService.getShuttleTimetableBatch(any())).thenAnswer { invocation ->
+            val keys = invocation.getArgument<Set<ShuttleTimetableKey>>(0)
+            keys.mapTo(days) { it.serviceDay }
+            keys.associateWith { createTimetableResult(emptyList()) }
+        }
+        dgsQueryExecutor.executeAndExtractJsonPath<List<Map<String, Any>>>(
+            """{ shuttle(input: { $timetablePageInput, periods: ["semester"] }) { stops { timetable { order { seq } } } } }""",
+            "data.shuttle.stops",
+        )
+
+        assertEquals(setOf<Any?>(null), days)
+    }
+
+    @Test
+    @DisplayName("정류장 첫차/막차 조회 - 방면을 지정하지 않으면 임시 차량을 제외")
+    fun testStopSpanExcludesTemporaryTrips() {
+        assertEquals(
+            setOf<LocalDate?>(null),
+            timetablePageServiceDates(
+                """stops: [{ name: "dormitory_o", limit: {} }], periods: ["semester"], weekdays: [true, false]""",
+            ),
+        )
+    }
+
+    @Test
+    @DisplayName("셔틀버스 시간표 조회 - 정류장 목록이 비어 있으면 시간표를 조회하지 않음")
+    fun testEmptyStopsLoadNoTimetable() {
+        whenever(stopService.getStopsByNames(emptyList())).thenReturn(emptyList())
+
+        assertEquals(emptySet<LocalDate?>(), requestedServiceDates("""stops: [], periods: ["semester"], weekdays: [true]"""))
     }
 }

@@ -4,6 +4,7 @@ import app.hyuabot.backend.database.entity.PublicHoliday
 import app.hyuabot.backend.database.entity.ShuttleHoliday
 import app.hyuabot.backend.database.entity.ShuttlePeriod
 import app.hyuabot.backend.holiday.service.PublicHolidayService
+import app.hyuabot.backend.shuttle.domain.ShuttleServiceDay
 import app.hyuabot.backend.shuttle.domain.ShuttleTimetableKey
 import app.hyuabot.backend.shuttle.domain.ShuttleTimetableResult
 import app.hyuabot.backend.shuttle.domain.ShuttleTimetableViewItem
@@ -193,7 +194,7 @@ class ShuttleDemandWindowServiceTest {
 
         service.demandWindow("station", now)
 
-        verify(timetableService).getShuttleTimetableBatch(argThat { all { it.serviceDate == today } })
+        verify(timetableService).getShuttleTimetableBatch(argThat { all { it.serviceDay == ShuttleServiceDay(today, "semester", true) } })
     }
 
     @Test

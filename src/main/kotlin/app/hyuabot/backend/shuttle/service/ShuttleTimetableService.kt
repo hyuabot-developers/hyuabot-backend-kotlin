@@ -136,16 +136,17 @@ class ShuttleTimetableService(
             }
         val allRowsGroupedBySeqAndGroup = allRows.groupBy { it.seq to it.destinationGroup }
         val viaRowsGroupedBySeq = viaRows.groupBy { it.seq }
-        val temporaryRowsByDate =
+        val temporaryRowsByServiceDay =
             keys
-                .mapNotNull { it.serviceDate }
+                .mapNotNull { it.serviceDay }
                 .distinct()
-                .associateWith { shuttleTemporaryTimetableViewRepository.findOperatingOn(it) }
+                .associateWith { day ->
+                    shuttleTemporaryTimetableViewRepository
+                        .findOperatingOn(day.date)
+                        .map { it.toTimetableView(day.period, day.weekday) }
+                }
         return keys.associateWith { key ->
-            val temporaryRows =
-                temporaryRowsByDate[key.serviceDate]
-                    .orEmpty()
-                    .map { it.toTimetableView(key.periods.first(), key.weekdays.first()) }
+            val temporaryRows = temporaryRowsByServiceDay[key.serviceDay].orEmpty()
             val temporaryRowsGroupedBySeqAndGroup = temporaryRows.groupBy { it.seq to it.destinationGroup }
             val temporaryRowsGroupedBySeq = temporaryRows.groupBy { it.seq }
             val relevantKeys =

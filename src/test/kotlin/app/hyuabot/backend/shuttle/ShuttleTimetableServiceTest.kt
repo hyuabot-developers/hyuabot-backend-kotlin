@@ -5,6 +5,7 @@ import app.hyuabot.backend.database.entity.ShuttleTemporaryTimetableView
 import app.hyuabot.backend.database.entity.ShuttleTimetableView
 import app.hyuabot.backend.database.repository.ShuttleTemporaryTimetableViewRepository
 import app.hyuabot.backend.database.repository.ShuttleTimetableViewRepository
+import app.hyuabot.backend.shuttle.domain.ShuttleServiceDay
 import app.hyuabot.backend.shuttle.domain.ShuttleTimetableKey
 import app.hyuabot.backend.shuttle.service.ShuttleTimetableService
 import org.junit.jupiter.api.DisplayName
@@ -1167,7 +1168,7 @@ class ShuttleTimetableServiceTest {
         destinations = null,
         after = after,
         limit = ShuttleLimitInput(order = limit, destination = limit),
-        serviceDate = date,
+        serviceDay = date?.let { ShuttleServiceDay(it, "semester", true) },
     )
 
     private fun stubRegularAndTemporaryRows() {
@@ -1258,5 +1259,28 @@ class ShuttleTimetableServiceTest {
 
         assertEquals(1, result.getValue(matching).order.size)
         assertEquals(0, result.getValue(other).order.size)
+    }
+
+    @Test
+    @DisplayName("평일과 주말을 함께 조회해도 임시 차량은 운행일의 기간과 요일로 표시된다")
+    fun labelsTemporaryTripsWithTheServiceDay() {
+        whenever(shuttleTemporaryTimetableViewRepository.findOperatingOn(serviceDate)).thenReturn(
+            listOf(temporaryRow("shuttlecock_o", "18:00:00", "STATION")),
+        )
+        val key =
+            serviceDateKey().copy(
+                weekdays = setOf(true, false),
+                serviceDay = ShuttleServiceDay(serviceDate, "vacation_session", false),
+            )
+
+        val entry =
+            shuttleTimetableService
+                .getShuttleTimetableBatch(setOf(key))
+                .getValue(key)
+                .order
+                .single()
+
+        assertEquals("vacation_session", entry.period)
+        assertEquals(false, entry.weekday)
     }
 }
