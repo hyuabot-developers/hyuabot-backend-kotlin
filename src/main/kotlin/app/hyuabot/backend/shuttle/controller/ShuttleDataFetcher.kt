@@ -49,16 +49,17 @@ class ShuttleDataFetcher(
         if (input.date != null && (!input.periods.isNullOrEmpty() || !input.weekdays.isNullOrEmpty())) {
             throw IllegalArgumentException("date and periods/weekdays cannot be used together")
         }
-        val (filterPeriods, filterWeekdays, isHalt) = resolveFilter(input)
+        val filter = resolveFilter(input)
         dfe.graphQlContext.put(
             "filter",
             ShuttleFilterContext(
                 stops = input.stops,
-                periods = filterPeriods,
-                weekdays = filterWeekdays,
+                periods = filter.periods,
+                weekdays = filter.weekdays,
                 date = input.date,
                 after = input.after,
-                isHalt = isHalt,
+                isHalt = filter.isHalt,
+                serviceDate = filter.serviceDate,
             ),
         )
         return Shuttle(
@@ -220,6 +221,7 @@ class ShuttleDataFetcher(
                 destinations = stopFilter?.destinations?.toSet(),
                 after = filter.after,
                 limit = limit,
+                serviceDate = filter.serviceDate,
             )
         if (filter.isHalt) {
             return CompletableFuture.completedFuture(
@@ -244,25 +246,32 @@ class ShuttleDataFetcher(
         }
     }
 
-    private fun resolveFilter(input: ShuttleInput): Triple<List<String>, List<Boolean>, Boolean> {
+    private data class ResolvedFilter(
+        val periods: List<String>,
+        val weekdays: List<Boolean>,
+        val isHalt: Boolean,
+        val serviceDate: LocalDate?,
+    )
+
+    private fun resolveFilter(input: ShuttleInput): ResolvedFilter {
         if (!input.periods.isNullOrEmpty() && !input.weekdays.isNullOrEmpty()) {
-            return Triple(input.periods, input.weekdays, false)
+            return ResolvedFilter(input.periods, input.weekdays, false, null)
         }
         val date = input.date ?: LocalDate.now(LocalDateTimeBuilder.serviceTimezone)
         val isHoliday = holidayService.findShuttleHoliday(date)
-        val periods = periodService.findShuttlePeriod(date) ?: return Triple(emptyList(), emptyList(), false)
+        val periods = periodService.findShuttlePeriod(date) ?: return ResolvedFilter(emptyList(), emptyList(), false, null)
         if (isHoliday != null) {
             return if (isHoliday.type == "weekends") {
-                Triple(listOf(periods.type), listOf(false), false)
+                ResolvedFilter(listOf(periods.type), listOf(false), false, date)
             } else {
-                Triple(listOf(periods.type), listOf(false), true)
+                ResolvedFilter(listOf(periods.type), listOf(false), true, date)
             }
         }
         if (publicHolidayService.findPublicHoliday(date) != null) {
-            return Triple(listOf(periods.type), listOf(false), false)
+            return ResolvedFilter(listOf(periods.type), listOf(false), false, date)
         }
         val isWeekends = date.dayOfWeek.value == 6 || date.dayOfWeek.value == 7
-        return Triple(listOf(periods.type), listOf(!isWeekends), false)
+        return ResolvedFilter(listOf(periods.type), listOf(!isWeekends), false, date)
     }
 
     private fun ShuttleTimetableViewItem.toTimetableEntry() =

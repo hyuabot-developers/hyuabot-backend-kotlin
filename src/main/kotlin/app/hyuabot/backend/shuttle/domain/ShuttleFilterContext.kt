@@ -11,4 +11,6 @@ data class ShuttleFilterContext(
     val date: LocalDate?,
     val after: LocalTime?,
     val isHalt: Boolean,
+    // The date the periods and weekdays were resolved from; null when the client asked for them directly.
+    val serviceDate: LocalDate?,
 )

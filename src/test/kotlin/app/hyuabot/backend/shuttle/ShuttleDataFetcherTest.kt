@@ -20,6 +20,7 @@ import app.hyuabot.backend.shuttle.service.ShuttleInitialStopRuleService
 import app.hyuabot.backend.shuttle.service.ShuttlePeriodService
 import app.hyuabot.backend.shuttle.service.ShuttleStopService
 import app.hyuabot.backend.shuttle.service.ShuttleTimetableService
+import app.hyuabot.backend.utility.LocalDateTimeBuilder
 import app.hyuabot.backend.utility.ScalarRegistration
 import com.netflix.graphql.dgs.DgsQueryExecutor
 import com.netflix.graphql.dgs.test.EnableDgsTest
@@ -777,5 +778,39 @@ class ShuttleDataFetcherTest {
         verify(timetableService).getShuttleTimetableBatch(keys.capture())
         assertEquals(setOf(false), keys.firstValue.single().weekdays)
         assertEquals(setOf("semester"), keys.firstValue.single().periods)
+    }
+
+    private fun requestedServiceDates(input: String): Set<LocalDate?> {
+        whenever(periodService.findShuttlePeriod(any())).thenReturn(createPeriod())
+        whenever(stopService.getAllStops()).thenReturn(listOf(createStop()))
+        val serviceDates = mutableSetOf<LocalDate?>()
+        whenever(timetableService.getShuttleTimetableBatch(any())).thenAnswer { invocation ->
+            val keys = invocation.getArgument<Set<ShuttleTimetableKey>>(0)
+            serviceDates += keys.map { it.serviceDate }
+            keys.associateWith { createTimetableResult(emptyList()) }
+        }
+        dgsQueryExecutor.executeAndExtractJsonPath<List<Map<String, Any>>>(
+            "{ shuttle(input: { $input }) { stops { timetable { order { seq } } } } }",
+            "data.shuttle.stops",
+        )
+        return serviceDates
+    }
+
+    @Test
+    @DisplayName("셔틀버스 시간표 조회 - 날짜로 조회하면 그 날짜의 임시 차량을 포함")
+    fun testShuttleTimetableRequestsTemporaryTripsOfDate() {
+        assertEquals(setOf<LocalDate?>(LocalDate.of(2026, 12, 28)), requestedServiceDates("date: \"2026-12-28\""))
+    }
+
+    @Test
+    @DisplayName("셔틀버스 시간표 조회 - 날짜와 기간이 없으면 오늘의 임시 차량을 포함")
+    fun testShuttleTimetableRequestsTemporaryTripsOfToday() {
+        assertEquals(setOf<LocalDate?>(LocalDate.now(LocalDateTimeBuilder.serviceTimezone)), requestedServiceDates("after: \"00:00:00\""))
+    }
+
+    @Test
+    @DisplayName("셔틀버스 시간표 조회 - 기간으로 조회하면 임시 차량을 제외")
+    fun testShuttleTimetableExcludesTemporaryTripsForPeriod() {
+        assertEquals(setOf<LocalDate?>(null), requestedServiceDates("periods: [\"semester\"], weekdays: [true, false]"))
     }
 }

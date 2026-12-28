@@ -1,7 +1,9 @@
 package app.hyuabot.backend.shuttle
 
 import app.hyuabot.backend.codegen.types.ShuttleLimitInput
+import app.hyuabot.backend.database.entity.ShuttleTemporaryTimetableView
 import app.hyuabot.backend.database.entity.ShuttleTimetableView
+import app.hyuabot.backend.database.repository.ShuttleTemporaryTimetableViewRepository
 import app.hyuabot.backend.database.repository.ShuttleTimetableViewRepository
 import app.hyuabot.backend.shuttle.domain.ShuttleTimetableKey
 import app.hyuabot.backend.shuttle.service.ShuttleTimetableService
@@ -12,6 +14,7 @@ import org.mockito.InjectMocks
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.whenever
+import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.test.assertEquals
 
@@ -19,6 +22,9 @@ import kotlin.test.assertEquals
 class ShuttleTimetableServiceTest {
     @Mock
     private lateinit var shuttleTimetableViewRepository: ShuttleTimetableViewRepository
+
+    @Mock
+    private lateinit var shuttleTemporaryTimetableViewRepository: ShuttleTemporaryTimetableViewRepository
 
     @InjectMocks
     private lateinit var shuttleTimetableService: ShuttleTimetableService
@@ -1111,5 +1117,146 @@ class ShuttleTimetableServiceTest {
         assertEquals("ROUTE_A", result[keyWithRouteFilter]!!.order[0].routeName)
         // key without filter should see both routes
         assertEquals(2, result[keyWithoutFilter]!!.order.size)
+    }
+
+    private val serviceDate = LocalDate.of(2026, 12, 28)
+
+    private fun regularRow(
+        seq: Int,
+        stopName: String,
+        time: String,
+        group: String,
+    ) = ShuttleTimetableView(
+        seq = seq,
+        periodType = "semester",
+        weekday = true,
+        routeName = "DHDD",
+        routeTag = "DH",
+        stopName = stopName,
+        departureTime = LocalTime.parse(time),
+        destinationGroup = group,
+    )
+
+    private fun temporaryRow(
+        stopName: String,
+        time: String,
+        group: String,
+    ) = ShuttleTemporaryTimetableView(
+        seq = 1_000_000_000,
+        startDate = serviceDate,
+        endDate = serviceDate,
+        routeName = "CDD",
+        routeTag = "C",
+        stopName = stopName,
+        departureTime = LocalTime.parse(time),
+        destinationGroup = group,
+    )
+
+    private fun serviceDateKey(
+        stop: String = "shuttlecock_o",
+        after: LocalTime? = null,
+        limit: Int? = null,
+        tags: Set<String>? = null,
+        date: LocalDate? = serviceDate,
+    ) = ShuttleTimetableKey(
+        stop = stop,
+        periods = setOf("semester"),
+        weekdays = setOf(true),
+        routes = null,
+        tags = tags,
+        destinations = null,
+        after = after,
+        limit = ShuttleLimitInput(order = limit, destination = limit),
+        serviceDate = date,
+    )
+
+    private fun stubRegularAndTemporaryRows() {
+        val regular =
+            listOf(
+                regularRow(1, "shuttlecock_o", "17:50:00", "STATION"),
+                regularRow(1, "station", "18:00:00", "CAMPUS"),
+                regularRow(2, "shuttlecock_o", "18:10:00", "STATION"),
+                regularRow(2, "station", "18:20:00", "CAMPUS"),
+            )
+        whenever(
+            shuttleTimetableViewRepository.findByPeriodTypeIsInAndStopNameIsInAndWeekdayIsIn(
+                periods = listOf("semester"),
+                stops = listOf("shuttlecock_o"),
+                weekdays = listOf(true),
+            ),
+        ).thenReturn(regular.filter { it.stopName == "shuttlecock_o" })
+        whenever(shuttleTimetableViewRepository.findBySeqIn(listOf(1, 2))).thenReturn(regular)
+        whenever(shuttleTemporaryTimetableViewRepository.findOperatingOn(serviceDate)).thenReturn(
+            listOf(
+                temporaryRow("shuttlecock_o", "18:00:00", "STATION"),
+                temporaryRow("shuttlecock_o", "18:00:00", "TERMINAL"),
+                temporaryRow("station", "18:10:00", "CAMPUS"),
+                temporaryRow("station", "18:10:00", "TERMINAL"),
+                temporaryRow("terminal", "18:15:00", "CAMPUS"),
+            ),
+        )
+    }
+
+    @Test
+    @DisplayName("임시 차량은 정규 편 사이에 시간순으로 들어간다")
+    fun mergesTemporaryTripsInTimeOrder() {
+        stubRegularAndTemporaryRows()
+        val key = serviceDateKey()
+
+        val result = shuttleTimetableService.getShuttleTimetableBatch(setOf(key)).getValue(key)
+
+        assertEquals(listOf(1, 1_000_000_000, 2), result.order.map { it.seq })
+        assertEquals(listOf(1, 1_000_000_000, 2), result.destination.getValue("STATION").map { it.seq })
+        assertEquals(listOf(1_000_000_000), result.destination.getValue("TERMINAL").map { it.seq })
+        val temporary = result.order[1]
+        assertEquals("CDD", temporary.routeName)
+        assertEquals("C", temporary.routeTag)
+        assertEquals("semester", temporary.period)
+        assertEquals(true, temporary.weekday)
+        assertEquals(LocalTime.of(18, 0), temporary.time)
+        assertEquals(
+            listOf("shuttlecock_o" to LocalTime.of(18, 0), "station" to LocalTime.of(18, 10), "terminal" to LocalTime.of(18, 15)),
+            temporary.stops.map { it.stop to it.time },
+        )
+    }
+
+    @Test
+    @DisplayName("after와 limit은 임시 차량을 합친 결과에 적용된다")
+    fun appliesAfterAndLimitToMergedTrips() {
+        stubRegularAndTemporaryRows()
+        val key = serviceDateKey(after = LocalTime.of(17, 55), limit = 1)
+
+        val result = shuttleTimetableService.getShuttleTimetableBatch(setOf(key)).getValue(key)
+
+        assertEquals(listOf(1_000_000_000), result.order.map { it.seq })
+        assertEquals(listOf(1_000_000_000), result.destination.getValue("STATION").map { it.seq })
+    }
+
+    @Test
+    @DisplayName("날짜가 없는 키에는 임시 차량이 들어가지 않는다")
+    fun leavesTemporaryTripsOutWithoutServiceDate() {
+        stubRegularAndTemporaryRows()
+        val dated = serviceDateKey()
+        val undated = serviceDateKey(date = null)
+
+        val result = shuttleTimetableService.getShuttleTimetableBatch(setOf(dated, undated))
+
+        assertEquals(3, result.getValue(dated).order.size)
+        assertEquals(listOf(1, 2), result.getValue(undated).order.map { it.seq })
+    }
+
+    @Test
+    @DisplayName("태그 필터는 임시 차량에도 적용된다")
+    fun appliesTagFilterToTemporaryTrips() {
+        whenever(shuttleTemporaryTimetableViewRepository.findOperatingOn(serviceDate)).thenReturn(
+            listOf(temporaryRow("shuttlecock_o", "18:00:00", "STATION")),
+        )
+        val matching = serviceDateKey(tags = setOf("C"))
+        val other = serviceDateKey(tags = setOf("DH"))
+
+        val result = shuttleTimetableService.getShuttleTimetableBatch(setOf(matching, other))
+
+        assertEquals(1, result.getValue(matching).order.size)
+        assertEquals(0, result.getValue(other).order.size)
     }
 }

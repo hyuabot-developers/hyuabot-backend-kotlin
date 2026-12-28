@@ -13,6 +13,7 @@ import app.hyuabot.backend.shuttle.service.ShuttleTimetableService
 import app.hyuabot.backend.utility.LocalDateTimeBuilder
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argThat
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
@@ -170,6 +171,29 @@ class ShuttleDemandWindowServiceTest {
         service.demandWindow("station", now)
 
         verify(timetableService, times(1)).getShuttleTimetableBatch(any())
+    }
+
+    @Test
+    fun `recomputes the schedule after the cache expires so temporary trips are picked up`() {
+        stubOperatingWeekday()
+        stubSchedule(mapOf("station" to listOf(LocalTime.of(11, 0), LocalTime.of(13, 0))))
+
+        service.demandWindow("station", now)
+        service.demandWindow("station", now.plusSeconds(299))
+        verify(timetableService, times(1)).getShuttleTimetableBatch(any())
+
+        service.demandWindow("station", now.plusSeconds(300))
+        verify(timetableService, times(2)).getShuttleTimetableBatch(any())
+    }
+
+    @Test
+    fun `asks for the temporary trips of the day`() {
+        stubOperatingWeekday()
+        stubSchedule(mapOf("station" to listOf(LocalTime.of(11, 0), LocalTime.of(13, 0))))
+
+        service.demandWindow("station", now)
+
+        verify(timetableService).getShuttleTimetableBatch(argThat { all { it.serviceDate == today } })
     }
 
     @Test
