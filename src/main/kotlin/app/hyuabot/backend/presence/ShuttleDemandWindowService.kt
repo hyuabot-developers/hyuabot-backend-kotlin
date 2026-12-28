@@ -2,6 +2,7 @@ package app.hyuabot.backend.presence
 
 import app.hyuabot.backend.codegen.types.ShuttleLimitInput
 import app.hyuabot.backend.holiday.service.PublicHolidayService
+import app.hyuabot.backend.shuttle.domain.ShuttleServiceDay
 import app.hyuabot.backend.shuttle.domain.ShuttleTimetableKey
 import app.hyuabot.backend.shuttle.service.ShuttleHolidayService
 import app.hyuabot.backend.shuttle.service.ShuttlePeriodService
@@ -89,7 +90,7 @@ class ShuttleDemandWindowService(
                         destinations = null,
                         after = null,
                         limit = ShuttleLimitInput(order = null, destination = null),
-                        serviceDate = date,
+                        serviceDay = ShuttleServiceDay(date, period.type, weekdays.single()),
                     )
                 }.toSet()
         val results = shuttleTimetableService.getShuttleTimetableBatch(keys)

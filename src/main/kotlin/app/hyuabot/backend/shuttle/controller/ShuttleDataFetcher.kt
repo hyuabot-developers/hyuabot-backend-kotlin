@@ -11,11 +11,13 @@ import app.hyuabot.backend.codegen.types.ShuttlePeriod
 import app.hyuabot.backend.codegen.types.ShuttleRoute
 import app.hyuabot.backend.codegen.types.ShuttleServiceNotice
 import app.hyuabot.backend.codegen.types.ShuttleStop
+import app.hyuabot.backend.codegen.types.ShuttleStopInput
 import app.hyuabot.backend.codegen.types.ShuttleTimetable
 import app.hyuabot.backend.codegen.types.ShuttleTimetableEntry
 import app.hyuabot.backend.codegen.types.ShuttleTimetableGroup
 import app.hyuabot.backend.holiday.service.PublicHolidayService
 import app.hyuabot.backend.shuttle.domain.ShuttleFilterContext
+import app.hyuabot.backend.shuttle.domain.ShuttleServiceDay
 import app.hyuabot.backend.shuttle.domain.ShuttleTimetableKey
 import app.hyuabot.backend.shuttle.domain.ShuttleTimetableResult
 import app.hyuabot.backend.shuttle.domain.ShuttleTimetableViewItem
@@ -30,6 +32,7 @@ import com.netflix.graphql.dgs.DgsDataFetchingEnvironment
 import com.netflix.graphql.dgs.DgsQuery
 import com.netflix.graphql.dgs.InputArgument
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.concurrent.CompletableFuture
 
@@ -59,7 +62,7 @@ class ShuttleDataFetcher(
                 date = input.date,
                 after = input.after,
                 isHalt = filter.isHalt,
-                serviceDate = filter.serviceDate,
+                serviceDay = filter.serviceDay,
             ),
         )
         return Shuttle(
@@ -221,7 +224,7 @@ class ShuttleDataFetcher(
                 destinations = stopFilter?.destinations?.toSet(),
                 after = filter.after,
                 limit = limit,
-                serviceDate = filter.serviceDate,
+                serviceDay = filter.serviceDay,
             )
         if (filter.isHalt) {
             return CompletableFuture.completedFuture(
@@ -250,29 +253,51 @@ class ShuttleDataFetcher(
         val periods: List<String>,
         val weekdays: List<Boolean>,
         val isHalt: Boolean,
-        val serviceDate: LocalDate?,
+        val serviceDay: ShuttleServiceDay?,
     )
 
     private fun resolveFilter(input: ShuttleInput): ResolvedFilter {
         if (!input.periods.isNullOrEmpty() && !input.weekdays.isNullOrEmpty()) {
-            return ResolvedFilter(input.periods, input.weekdays, false, null)
+            return ResolvedFilter(input.periods, input.weekdays, false, resolveTimetablePageDay(input.stops, input.periods, input.weekdays))
         }
-        val date = input.date ?: LocalDate.now(LocalDateTimeBuilder.serviceTimezone)
+        return resolveDate(input.date ?: LocalDate.now(LocalDateTimeBuilder.serviceTimezone))
+    }
+
+    // Released apps load their timetable page by period, without the date the user picked. The best the server can do is
+    // to add today's temporary trips. Only that page filters every stop by destination; the first and last departures
+    // of a stop use the same query without that filter and have to keep describing the regular timetable.
+    private fun resolveTimetablePageDay(
+        stops: List<ShuttleStopInput>?,
+        periods: List<String>,
+        weekdays: List<Boolean>,
+    ): ShuttleServiceDay? {
+        if (stops.isNullOrEmpty() || stops.any { it.destinations == null }) return null
+        val today = LocalDateTime.now(LocalDateTimeBuilder.serviceTimezone).minusHours(SERVICE_DAY_START_HOUR).toLocalDate()
+        val filter = resolveDate(today)
+        return filter.serviceDay?.takeIf {
+            !filter.isHalt && it.period in periods && it.weekday in weekdays
+        }
+    }
+
+    private fun resolveDate(date: LocalDate): ResolvedFilter {
         val isHoliday = holidayService.findShuttleHoliday(date)
         val periods = periodService.findShuttlePeriod(date) ?: return ResolvedFilter(emptyList(), emptyList(), false, null)
         if (isHoliday != null) {
-            return if (isHoliday.type == "weekends") {
-                ResolvedFilter(listOf(periods.type), listOf(false), false, date)
-            } else {
-                ResolvedFilter(listOf(periods.type), listOf(false), true, date)
-            }
+            return resolvedDay(date, periods.type, weekday = false, isHalt = isHoliday.type != "weekends")
         }
         if (publicHolidayService.findPublicHoliday(date) != null) {
-            return ResolvedFilter(listOf(periods.type), listOf(false), false, date)
+            return resolvedDay(date, periods.type, weekday = false)
         }
         val isWeekends = date.dayOfWeek.value == 6 || date.dayOfWeek.value == 7
-        return ResolvedFilter(listOf(periods.type), listOf(!isWeekends), false, date)
+        return resolvedDay(date, periods.type, weekday = !isWeekends)
     }
+
+    private fun resolvedDay(
+        date: LocalDate,
+        period: String,
+        weekday: Boolean,
+        isHalt: Boolean = false,
+    ) = ResolvedFilter(listOf(period), listOf(weekday), isHalt, ShuttleServiceDay(date, period, weekday))
 
     private fun ShuttleTimetableViewItem.toTimetableEntry() =
         ShuttleTimetableEntry(
@@ -293,4 +318,9 @@ class ShuttleDataFetcher(
                     )
                 },
         )
+
+    companion object {
+        // The apps switch to the next operating day at 04:00.
+        private const val SERVICE_DAY_START_HOUR = 4L
+    }
 }
