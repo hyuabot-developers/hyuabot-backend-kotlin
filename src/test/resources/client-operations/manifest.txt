@@ -10,6 +10,7 @@ android-app/CalendarPageVersionQuery.graphql
 android-app/ContactPageQuery.graphql
 android-app/ContactPageVersionQuery.graphql
 android-app/HomePageQuery.graphql
+android-app/MapBuildingCatalogQuery.graphql
 android-app/MapPageQuery.graphql
 android-app/MapPageSearchQuery.graphql
 android-app/ReadingRoomPageQuery.graphql
@@ -38,6 +39,7 @@ ios/CalendarPageVersionQuery.graphql
 ios/ContactPageQuery.graphql
 ios/ContactPageVersionQuery.graphql
 ios/HomePageQuery.graphql
+ios/MapBuildingCatalogQuery.graphql
 ios/MapPageQuery.graphql
 ios/MapPageSearchQuery.graphql
 ios/ReadingRoomPageQuery.graphql
