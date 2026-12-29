@@ -154,7 +154,7 @@ class GraphQLOperationLimitsTest {
     @Test
     fun `every known client operation is within the GraphQL depth and complexity limits`() {
         val measurements = (fixtureSources() + extraSources()).flatMap { (source, text) -> measure(source, text) }
-        assertTrue(measurements.size >= 54, "Expected every fixture operation to be measured")
+        assertTrue(measurements.size >= 56, "Expected every fixture operation to be measured")
 
         val deepest = measurements.maxBy { it.depth }
         val mostComplex = measurements.maxBy { it.complexity }

@@ -1,0 +1,13 @@
+query MapBuildingCatalogQuery {
+    building {
+        seq
+        name
+        latitude
+        longitude
+        url
+        rooms {
+            name
+            number
+        }
+    }
+}

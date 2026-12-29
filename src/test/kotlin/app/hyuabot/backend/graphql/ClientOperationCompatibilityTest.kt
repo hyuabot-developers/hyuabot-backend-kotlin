@@ -69,7 +69,7 @@ class ClientOperationCompatibilityTest {
                 .filter(String::isNotEmpty)
                 .toList()
 
-        val expectedSourceCounts = mapOf("android-app" to 26, "android-watch" to 1, "ios" to 27)
+        val expectedSourceCounts = mapOf("android-app" to 27, "android-watch" to 1, "ios" to 28)
         val actualSourceCounts = operationPaths.groupingBy { it.substringBefore('/') }.eachCount()
         assertEquals(expectedSourceCounts, actualSourceCounts, "The legacy operation fixture is incomplete")
 
